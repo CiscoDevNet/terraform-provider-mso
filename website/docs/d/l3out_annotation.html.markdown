@@ -38,7 +38,7 @@ See the [full annotation example](https://github.com/CiscoDevNet/terraform-provi
 ### Required
 
 - `template_id` (String) The UUID of the L3Out template.
-    - **API**: template `templateId`, request path `{template_id}`.
+    - **API**: `templateId`.
 - `l3out_uuid` (String) The UUID of the parent L3Out.
     - **API**: `l3outTemplate.l3outs[].uuid`.
 - `key` (String) The annotation key used to select an entry on the parent L3Out.

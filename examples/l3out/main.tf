@@ -351,6 +351,31 @@ resource "mso_tenant_policies_route_map_policy_route_control_context" "dampening
   match_rule_uuids      = [mso_tenant_policies_match_rule_policy.dampening_ipv6.uuid]
 }
 
+resource "mso_tenant_policies_l3out_node_routing_policy" "example" {
+  template_id = mso_template.tenant_policies.id
+  name        = "example_l3out_node_routing"
+  description = "BGP node and multi-hop BFD settings for the edge node group"
+
+  bgp_best_path_control {
+    as_path_multipath_relax = true
+  }
+
+  bfd_multi_hop_settings {
+    admin_state           = "enabled"
+    detection_multiplier  = 3
+    min_receive_interval  = 250
+    min_transmit_interval = 250
+  }
+
+  bgp_node_settings {
+    graceful_restart_helper = true
+    keep_alive_interval     = 60
+    hold_interval           = 180
+    stale_interval          = 300
+    max_as_limit            = 0
+  }
+}
+
 resource "mso_template" "l3out" {
   template_name = "example_l3out_template"
   template_type = "l3out"
@@ -368,6 +393,20 @@ resource "mso_l3out" "example" {
   pim_enabled                  = true
   import_route_control_enabled = true
   originate_default_route      = "in_addition"
+
+  node_groups = {
+    edge = {
+      description              = "Edge node group"
+      node_routing_policy_uuid = mso_tenant_policies_l3out_node_routing_policy.example.uuid
+      target_dscp              = "cs5"
+      bfd_multi_hop = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 7
+        key                    = var.node_group_bfd_key
+      }
+    }
+  }
 
   route_maps = {
     outbound_uuid                           = mso_tenant_policies_route_map_policy_route_control_context.outbound.route_map_policy_uuid
