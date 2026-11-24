@@ -188,6 +188,7 @@ func (r *L3OutResource) Update(ctx context.Context, request resource.UpdateReque
 		return
 	}
 	plan.PreserveNodeGroupKeys(ctx, state, &response.Diagnostics)
+	plan.PreserveInterfaceGroupKeys(ctx, state, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}

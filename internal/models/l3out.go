@@ -60,6 +60,7 @@ type L3OutModel struct {
 	OSPF                      types.Object `tfsdk:"ospf"`
 	Annotations               types.Map    `tfsdk:"annotations"`
 	NodeGroups                types.Map    `tfsdk:"node_groups"`
+	InterfaceGroups           types.Map    `tfsdk:"interface_groups"`
 }
 
 // L3OutResourceIdentityModel identifies an L3Out within its template.
@@ -190,6 +191,21 @@ func (data *L3OutModel) SetFromNDOObject(ctx context.Context, templateID string,
 	if diagnostics.HasError() {
 		return fmt.Errorf("failed to convert L3Out node groups: %s", diagnostics.Errors()[0].Detail())
 	}
+	previousInterfaceGroups := InterfaceGroupPoliciesFromTerraform(ctx, previousL3OutModel.InterfaceGroups, &diagnostics)
+	if diagnostics.HasError() {
+		return fmt.Errorf("failed to read previous L3Out interface groups: %s", diagnostics.Errors()[0].Detail())
+	}
+	var interfaceGroups InterfaceGroupPoliciesModel
+	if err := interfaceGroups.SetFromNDOObject(ctx, object, previousInterfaceGroups, &diagnostics); err != nil {
+		return err
+	}
+	if diagnostics.HasError() {
+		return fmt.Errorf("failed to read L3Out interface groups: %s", diagnostics.Errors()[0].Detail())
+	}
+	data.InterfaceGroups = interfaceGroups.TerraformValue(ctx, &diagnostics)
+	if diagnostics.HasError() {
+		return fmt.Errorf("failed to convert L3Out interface groups to Terraform state: %s", diagnostics.Errors()[0].Detail())
+	}
 	return nil
 }
 
@@ -198,6 +214,10 @@ func (data L3OutModel) DataSourceValue(ctx context.Context, diagnostics *diag.Di
 	groups := NodeGroupPoliciesFromTerraform(ctx, data.NodeGroups, diagnostics)
 	if !diagnostics.HasError() {
 		data.NodeGroups = groups.DataSourceValue(ctx, diagnostics)
+	}
+	interfaceGroups := InterfaceGroupPoliciesFromTerraform(ctx, data.InterfaceGroups, diagnostics)
+	if !diagnostics.HasError() {
+		data.InterfaceGroups = interfaceGroups.DataSourceValue(ctx, diagnostics)
 	}
 	return data
 }
@@ -279,6 +299,16 @@ func (data L3OutModel) ToPayload(ctx context.Context, configuration L3OutModel, 
 		configured := NodeGroupPoliciesFromTerraform(ctx, configuredValue, diagnostics)
 		if !diagnostics.HasError() && groups != nil {
 			payload["nodeGroups"] = groups.ToPayload(ctx, configured, diagnostics)
+		}
+	}
+	if !configuration.InterfaceGroups.IsNull() {
+		groups := InterfaceGroupPoliciesFromTerraform(ctx, data.InterfaceGroups, diagnostics)
+		configured := InterfaceGroupPoliciesFromTerraform(ctx, configuration.InterfaceGroups, diagnostics)
+		if configuration.InterfaceGroups.IsUnknown() {
+			configured = groups
+		}
+		if !diagnostics.HasError() && groups != nil {
+			payload["interfaceGroups"] = groups.ToPayload(ctx, configured, diagnostics)
 		}
 	}
 	return payload
@@ -374,6 +404,7 @@ func L3OutResourceSchema() schema.Schema {
 			"originate_default_route": l3OutDefaultRouteResourceAttribute(),
 			"annotations":             annotationsResourceAttribute(),
 			"node_groups":             nodeGroupPoliciesResourceAttribute(),
+			"interface_groups":        interfaceGroupPoliciesResourceAttribute(),
 			"ospf": schema.SingleNestedAttribute{
 				Optional: true,
 				Computed: true,
@@ -446,6 +477,7 @@ func L3OutDataSourceSchema() datasourceschema.Schema {
 			"originate_default_route": l3OutDefaultRouteDataSourceAttribute(),
 			"annotations":             annotationsDataSourceAttribute(),
 			"node_groups":             nodeGroupPoliciesDataSourceAttribute(),
+			"interface_groups":        interfaceGroupPoliciesDataSourceAttribute(),
 			"ospf": datasourceschema.SingleNestedAttribute{
 				Computed:            true,
 				Attributes:          l3OutOSPFDataSourceSchema(),
@@ -557,6 +589,27 @@ func BuildPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject, p
 				diagnostics,
 			); err != nil {
 				diagnostics.AddError("Failed to Read L3Out Node Groups", err.Error())
+			}
+		}
+	}
+	if !configuration.InterfaceGroups.IsNull() {
+		groups := InterfaceGroupPoliciesFromTerraform(ctx, plan.InterfaceGroups, diagnostics)
+		configured := InterfaceGroupPoliciesFromTerraform(ctx, configuration.InterfaceGroups, diagnostics)
+		if configuration.InterfaceGroups.IsUnknown() {
+			configured = groups
+		}
+		previous := InterfaceGroupPoliciesFromTerraform(ctx, state.InterfaceGroups, diagnostics)
+		if !diagnostics.HasError() {
+			if err := groups.AddPatchOperations(
+				ctx,
+				resolved.Object,
+				operations,
+				resolved.PatchPath(),
+				configured,
+				previous,
+				diagnostics,
+			); err != nil {
+				diagnostics.AddError("Failed to Read L3Out Interface Groups", err.Error())
 			}
 		}
 	}
