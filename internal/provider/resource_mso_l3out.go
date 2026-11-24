@@ -187,6 +187,10 @@ func (r *L3OutResource) Update(ctx context.Context, request resource.UpdateReque
 	if response.Diagnostics.HasError() {
 		return
 	}
+	plan.PreserveNodeGroupKeys(ctx, state, &response.Diagnostics)
+	if response.Diagnostics.HasError() {
+		return
+	}
 	// NDO may already match the plan while Terraform state still differs, such
 	// as null becoming "" for an absent reference. Decode the existing object
 	// with the new plan to update state without another API request.
