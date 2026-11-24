@@ -8,3 +8,21 @@ variable "node_group_bfd_key" {
   type        = string
   sensitive   = true
 }
+
+variable "bfd_key" {
+  description = "BFD authentication key for the edge interface group."
+  type        = string
+  sensitive   = true
+}
+
+variable "bfd_multi_hop_key" {
+  description = "Multi-hop BFD authentication key for the edge interface group."
+  type        = string
+  sensitive   = true
+}
+
+variable "ospf_key" {
+  description = "OSPF authentication key for the edge interface group."
+  type        = string
+  sensitive   = true
+}

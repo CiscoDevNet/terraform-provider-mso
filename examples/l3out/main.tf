@@ -376,6 +376,129 @@ resource "mso_tenant_policies_l3out_node_routing_policy" "example" {
   }
 }
 
+# Keep this example's interface policies separate after a route-context parsing error with a shared template.
+resource "mso_template" "interface_policies" {
+  template_name = "example_l3out_interface_policies"
+  template_type = "tenant"
+  tenant_id     = mso_tenant.example.id
+  sites         = [data.mso_site.example.id]
+}
+
+resource "mso_tenant_policies_custom_qos_policy" "example" {
+  template_id = mso_template.interface_policies.id
+  name        = "example_custom_qos"
+
+  dscp_mappings {
+    dscp_from    = "expedited_forwarding"
+    dscp_to      = "expedited_forwarding"
+    dscp_target  = "expedited_forwarding"
+    target_cos   = "voice"
+    qos_priority = "level6"
+  }
+}
+
+resource "mso_tenant_policies_l3out_interface_routing_policy" "example" {
+  template_id = mso_template.interface_policies.id
+  name        = "example_interface_routing"
+
+  bfd_settings {
+    admin_state           = "enabled"
+    detection_multiplier  = 3
+    min_receive_interval  = 50
+    min_transmit_interval = 50
+    echo_receive_interval = 50
+    echo_admin_state      = "enabled"
+    interface_control     = false
+  }
+
+  bfd_multi_hop_settings {
+    admin_state           = "enabled"
+    detection_multiplier  = 3
+    min_receive_interval  = 250
+    min_transmit_interval = 250
+  }
+
+  ospf_interface_settings {
+    network_type          = "point_to_point"
+    priority              = 100
+    cost_of_interface     = 10
+    hello_interval        = 10
+    dead_interval         = 40
+    retransmit_interval   = 5
+    transmit_delay        = 1
+    advertise_subnet      = true
+    bfd                   = true
+    mtu_ignore            = false
+    passive_participation = false
+  }
+}
+
+resource "mso_tenant_policies_netflow_exporter" "example" {
+  template_id = mso_template.interface_policies.id
+  name        = "example_netflow_exporter"
+}
+
+resource "mso_tenant_policies_netflow_record" "ipv4" {
+  template_id      = mso_template.interface_policies.id
+  name             = "example_ipv4_record"
+  match_parameters = ["source_ipv4", "destination_ipv4", "source_port", "destination_port", "ip_protocol"]
+}
+
+resource "mso_tenant_policies_netflow_record" "ipv6" {
+  template_id      = mso_template.interface_policies.id
+  name             = "example_ipv6_record"
+  match_parameters = ["source_ipv6", "destination_ipv6", "source_port", "destination_port", "ip_protocol"]
+
+  # Serialize changes to sibling records in the same NDO array.
+  depends_on = [mso_tenant_policies_netflow_record.ipv4]
+}
+
+resource "mso_tenant_policies_netflow_record" "ethernet" {
+  template_id      = mso_template.interface_policies.id
+  name             = "example_ethernet_record"
+  match_parameters = ["source_mac", "destination_mac", "ethertype"]
+
+  # Serialize changes to sibling records in the same NDO array.
+  depends_on = [mso_tenant_policies_netflow_record.ipv6]
+}
+
+resource "mso_tenant_policies_netflow_monitor" "ipv4" {
+  template_id            = mso_template.interface_policies.id
+  name                   = "example_ipv4_monitor"
+  netflow_record_uuid    = mso_tenant_policies_netflow_record.ipv4.uuid
+  netflow_exporter_uuids = [mso_tenant_policies_netflow_exporter.example.uuid]
+}
+
+resource "mso_tenant_policies_netflow_monitor" "ipv6" {
+  template_id            = mso_template.interface_policies.id
+  name                   = "example_ipv6_monitor"
+  netflow_record_uuid    = mso_tenant_policies_netflow_record.ipv6.uuid
+  netflow_exporter_uuids = [mso_tenant_policies_netflow_exporter.example.uuid]
+
+  # Serialize changes to sibling monitors in the same NDO array.
+  depends_on = [mso_tenant_policies_netflow_monitor.ipv4]
+}
+
+resource "mso_tenant_policies_netflow_monitor" "ce" {
+  template_id            = mso_template.interface_policies.id
+  name                   = "example_ce_monitor"
+  netflow_record_uuid    = mso_tenant_policies_netflow_record.ethernet.uuid
+  netflow_exporter_uuids = [mso_tenant_policies_netflow_exporter.example.uuid]
+
+  # Serialize changes to sibling monitors in the same NDO array.
+  depends_on = [mso_tenant_policies_netflow_monitor.ipv6]
+}
+
+resource "mso_tenant_policies_netflow_monitor" "unspecified" {
+  template_id            = mso_template.interface_policies.id
+  name                   = "example_unspecified_monitor"
+  netflow_record_uuid    = mso_tenant_policies_netflow_record.ethernet.uuid
+  netflow_exporter_uuids = [mso_tenant_policies_netflow_exporter.example.uuid]
+
+  # Serialize changes to sibling monitors in the same NDO array.
+  depends_on = [mso_tenant_policies_netflow_monitor.ce]
+}
+
 resource "mso_template" "l3out" {
   template_name = "example_l3out_template"
   template_type = "l3out"
