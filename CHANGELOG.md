@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## 3.2.0 (December 2, 2026)
+
+DEPRECATIONS:
+
+- Deprecate `dhcp_policy` attribute in mso_schema_template_bd resource and datasource: use the `dhcp_policies` attribute or the mso_schema_template_bd_dhcp_policy resource instead; it will be removed in a future major release.
+
+IMPROVEMENTS:
+
+- Add mso_schema_template_bd_dhcp_policy resource and datasource.
+- Add `uuid` and `dhcp_option_policy_uuid` attributes to `dhcp_policies` in mso_schema_template_bd resource and datasource.
+
+BUG FIXES:
+
+- Fix mso_schema_template_bd to avoid tracking DHCP policy associations in state unless configured inline, allowing standalone resource management.
+- Fix mso_tenant_policies_ipsla_track_list resource and datasource to read track lists that have no members.
+- Fix mso_tenant_policies_ipsla_track_list to apply `threshold_down` changes on update.
+
 ## 3.1.0 (November 21, 2026)
 
 This release adds a Terraform Plugin Framework provider, combined with the existing SDKv2 provider through a protocol 6 mux server. The existing SDKv2 provider continues to serve all current resources and datasources; no functionality is exposed through the Plugin Framework provider yet. The provider now requires Terraform CLI v1.1.7 or later. See the [README](https://github.com/CiscoDevNet/terraform-provider-mso#upgrading-from-legacy-terraform-012) for details on upgrading from a legacy Terraform version (0.12+).
