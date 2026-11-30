@@ -587,6 +587,9 @@ resource "mso_schema_template_bd_dhcp_policy" "relay_policy_without_option" {
 `, msoTenantPoliciesDhcpRelayPolicyName2)
 }
 
+// testAccMSOSchemaTemplateBdDHCPPolicyBDConfig depends on the external EPG so
+// their schema PATCHes are serialized. Concurrent PATCHes to the same NDO
+// schema can fail destroy with "Err Missing Ref" on the shared VRF.
 func testAccMSOSchemaTemplateBdDHCPPolicyBDConfig() string {
 	return fmt.Sprintf(`
 resource "mso_schema_template_bd" "dhcp_parent" {
@@ -598,8 +601,9 @@ resource "mso_schema_template_bd" "dhcp_parent" {
   layer2_stretch         = true
   layer2_unknown_unicast = "proxy"
   intersite_bum_traffic  = true
+  depends_on             = [mso_schema_template_external_epg.%s]
 }
-`, msoSchemaName, msoSchemaTemplateName, msoSchemaTemplateBdName, msoSchemaTemplateBdName, msoSchemaTemplateVrfName)
+`, msoSchemaName, msoSchemaTemplateName, msoSchemaTemplateBdName, msoSchemaTemplateBdName, msoSchemaTemplateVrfName, msoSchemaTemplateExtEpgName)
 }
 
 func testAccMSOSchemaTemplateBdDHCPPolicyMixedConfig() string {
