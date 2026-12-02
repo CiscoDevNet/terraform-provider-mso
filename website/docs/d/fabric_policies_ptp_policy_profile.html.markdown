@@ -33,7 +33,6 @@ data "mso_fabric_policies_ptp_policy_profile" "ptp_policy_profile" {
 * `uuid` - (Read-Only) The NDO UUID of the PTP Profile.
 * `ptp_policy_uuid` - (Read-Only) The NDO UUID of the PTP Policy.
 * `id` - (Read-Only) The unique Terraform identifier of the PTP Profile.
-* `description` - (Read-Only) The description of the PTP Profile.
 * `delay_interval` - (Read-Only) The delay interval of the PTP Profile.
 * `profile_template` - (Read-Only) The profile template of the PTP Profile.
 * `sync_interval` - (Read-Only) The sync interval of the PTP Profile.

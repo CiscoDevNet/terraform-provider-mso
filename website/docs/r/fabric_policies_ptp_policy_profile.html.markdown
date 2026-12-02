@@ -21,7 +21,6 @@ resource "mso_fabric_policies_ptp_policy_profile" "ptp_policy_profile" {
   template_id         = mso_template.fabric_policy_template.id
   ptp_policy_uuid       = mso_fabric_policies_ptp_policy.ptp_policy.uuid
   name                  = "ptp_policy_profile"
-  description           = "Example description"
   delay_interval        = -2
   sync_interval         = -3
   announce_timeout      = 3
@@ -36,7 +35,6 @@ resource "mso_fabric_policies_ptp_policy_profile" "ptp_policy_profile" {
 * `template_id` - (Required) The unique ID of the Fabric Policy template.
 * `ptp_policy_uuid` - (Required) The NDO UUID of the PTP Policy.
 * `name` - (Required) The name of the PTP Profile.
-* `description` - (Optional) The description of the PTP Profile.
 * `profile_template` - (Required) The profile template of the PTP Profile. Allowed values are `default`, `aes67`, `smpte` or `telecom`.
 * `delay_interval` - (Required) The minimum delay request interval in log base 2 seconds of the PTP Profile. Valid range: -4 to 5.
 * `announce_timeout` - (Required) The announce interval timeout count of the PTP Profile. Valid range: 2 to 10.
