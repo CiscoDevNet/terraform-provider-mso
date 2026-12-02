@@ -795,6 +795,9 @@ resource "mso_tenant_policies_match_rule_policy" "interleak" {
   match_prefix {
     prefix = "10.10.0.0/16"
   }
+
+  # Prevent concurrent match-rule deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_match_rule_policy.outbound]
 }
 
 resource "mso_tenant_policies_route_map_policy_route_control_context" "interleak" {
@@ -813,6 +816,9 @@ resource "mso_tenant_policies_match_rule_policy" "static" {
   match_prefix {
     prefix = "198.51.100.0/24"
   }
+
+  # Prevent concurrent match-rule deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_match_rule_policy.interleak]
 }
 
 resource "mso_tenant_policies_route_map_policy_route_control_context" "static" {
@@ -831,6 +837,9 @@ resource "mso_tenant_policies_match_rule_policy" "connected" {
   match_prefix {
     prefix = "192.0.2.0/24"
   }
+
+  # Prevent concurrent match-rule deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_match_rule_policy.static]
 }
 
 resource "mso_tenant_policies_route_map_policy_route_control_context" "connected" {
@@ -849,6 +858,9 @@ resource "mso_tenant_policies_match_rule_policy" "attached" {
   match_prefix {
     prefix = "198.51.100.10/32"
   }
+
+  # Prevent concurrent match-rule deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_match_rule_policy.connected]
 }
 
 resource "mso_tenant_policies_route_map_policy_route_control_context" "attached" {
@@ -867,6 +879,9 @@ resource "mso_tenant_policies_match_rule_policy" "dampening_v4" {
   match_prefix {
     prefix = "203.0.113.0/24"
   }
+
+  # Prevent concurrent match-rule deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_match_rule_policy.attached]
 }
 
 resource "mso_tenant_policies_set_rule_policy" "dampening_v4" {
@@ -908,6 +923,9 @@ resource "mso_tenant_policies_match_rule_policy" "dampening_v6" {
   match_prefix {
     prefix = "2001:db8:10::/48"
   }
+
+  # Prevent concurrent match-rule deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_match_rule_policy.dampening_v4]
 }
 
 resource "mso_tenant_policies_set_rule_policy" "dampening_v6" {
@@ -930,6 +948,9 @@ resource "mso_tenant_policies_set_rule_policy" "dampening_v6" {
     suppress_limit    = 2000
     max_suppress_time = 60
   }
+
+  # Prevent concurrent set-rule deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_set_rule_policy.dampening_v4]
 }
 
 resource "mso_tenant_policies_route_map_policy_route_control_context" "dampening_v6" {
