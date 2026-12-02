@@ -29,7 +29,7 @@ resource "mso_fabric_policies_ptp_policy" "ptp_policy" {
   admin_state               = "enabled"
   global_priority1          = 250
   global_priority2          = 100
-  global domain             = 99
+  global_domain             = 99
   fabric_profile_template   = "aes67"
   fabric_announce_interval  = 1
   fabric_sync_interval      = -3
