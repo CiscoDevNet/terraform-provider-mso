@@ -154,6 +154,7 @@ func annotationsResourceAttribute() schema.MapAttribute {
 		Validators: []validator.Map{
 			mapvalidator.KeysAre(stringvalidator.LengthAtLeast(1)),
 			mapvalidator.NoNullValues(),
+			mapvalidator.ValueStringsAre(stringvalidator.LengthAtLeast(1)),
 		},
 		MarkdownDescription: "Annotations on the parent object, keyed by annotation key.",
 	}
