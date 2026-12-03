@@ -117,7 +117,10 @@ func L3OutAnnotationResourceSchema() schema.Schema {
 				MarkdownDescription: "Unique annotation key on the parent object.",
 			},
 			"value": schema.StringAttribute{
-				Required:            true,
+				Required: true,
+				Validators: []validator.String{
+					stringvalidator.LengthAtLeast(1),
+				},
 				MarkdownDescription: "Value of the annotation.",
 			},
 		},

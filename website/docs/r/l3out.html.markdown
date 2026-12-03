@@ -156,7 +156,7 @@ The full example requires Nexus Dashboard 4.1+ (NDO 5.1+) to create route-map co
         - **NDO default**: `false` when no configured or prior value is available.
 - `annotations` (Map of String) The L3Out annotations, keyed by annotation key. When configured, this map defines all annotations on the L3Out: annotation keys not included in the map are removed during apply. Set to `{}` to remove all annotations. To manage annotations individually, omit this attribute and use [mso_l3out_annotation](/docs/providers/mso/r/l3out_annotation.html) resources.
     - **API**: `l3outTemplate.l3outs[].tagAnnotations[]`, using `tagKey` and `tagValue`.
-    - **Validation**: Keys must be nonempty and values cannot be null. NDO requires nonempty annotation values. Different keys can have the same value.
+    - **Validation**: Keys and values must be nonempty, and values cannot be null. Different keys can have the same value.
 
 ### Read-Only
 

@@ -55,7 +55,7 @@ See the [full annotation example](https://github.com/CiscoDevNet/terraform-provi
     - **Force New**: `true`.
 - `value` (String) The annotation value. Different keys can have the same value.
     - **API**: `l3outTemplate.l3outs[].tagAnnotations[].tagValue`.
-    - **Validation**: NDO requires a nonempty annotation value.
+    - **Validation**: Must contain at least one character.
 
 ### Read-Only
 

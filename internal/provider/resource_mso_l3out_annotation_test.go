@@ -76,22 +76,8 @@ func TestAccMSOL3OutAnnotationResource(t *testing.T) {
 				),
 			},
 			{
-				PreConfig:   func() { fmt.Println("Test: Reject an empty standalone L3Out annotation value") },
-				Config:      testAccMSOL3OutAnnotationEmptyValueConfig(siteName, l3outName),
-				ExpectError: regexp.MustCompile(`(?s)Key\s+or\s+Value\s+cannot\s+be\s+empty\s+for\s+Annotations`),
-			},
-			{
-				PreConfig: func() {
-					fmt.Println("Test: Preserve the prior value after rejection and add another annotation")
-					if err := testAccCheckL3OutAnnotations(
-						&templateID,
-						&l3outUUID,
-						map[string]string{"owner": "operations"},
-					)(nil); err != nil {
-						t.Fatalf("prior annotation changed after rejected empty value: %v", err)
-					}
-				},
-				Config: testAccMSOL3OutAnnotationTwoConfig(siteName, l3outName),
+				PreConfig: func() { fmt.Println("Test: Add another annotation with the same value") },
+				Config:    testAccMSOL3OutAnnotationTwoConfig(siteName, l3outName),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("mso_l3out_annotation.owner", "value", "operations"),
 					resource.TestCheckResourceAttr("mso_l3out_annotation.purpose", "value", "operations"),
@@ -529,15 +515,13 @@ func testAccCheckL3OutAnnotationCompositeID(resourceName string) resource.TestCh
 	}
 }
 
-func testAccMSOL3OutAnnotationEmptyValueConfig(siteName, l3outName string) string {
-	return fmt.Sprintf(`%s
-resource "mso_l3out_annotation" "owner" {
-  template_id = mso_template.l3out_test.id
-  l3out_uuid  = mso_l3out.test.uuid
+func testAccMSOL3OutAnnotationEmptyValueConfig() string {
+	return `resource "mso_l3out_annotation" "invalid" {
+  template_id = "00000000-0000-0000-0000-000000000000"
+  l3out_uuid  = "00000000-0000-0000-0000-000000000000"
   key         = "owner"
   value       = ""
-}
-`, testAccMSOL3OutAnnotationParentConfig(siteName, l3outName))
+}`
 }
 
 func testAccMSOL3OutAnnotationRenamedConfig(siteName, l3outName string) string {
@@ -560,35 +544,66 @@ func TestAccMSOL3OutAnnotationInvalid(t *testing.T) {
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
 		Steps: []resource.TestStep{
 			{
-				PreConfig: func() { fmt.Println("Test: Reject an empty standalone annotation key") },
-				Config: `resource "mso_l3out_annotation" "invalid" {
-  template_id = "00000000-0000-0000-0000-000000000000"
-  l3out_uuid  = "00000000-0000-0000-0000-000000000000"
-  key         = ""
-  value       = "network"
-}`,
+				PreConfig:   func() { fmt.Println("Test: Reject an empty standalone annotation key") },
+				Config:      testAccMSOL3OutAnnotationEmptyKeyConfig(),
 				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
 			},
 			{
-				PreConfig: func() { fmt.Println("Test: Reject an empty key in the inline annotation map") },
-				Config: `resource "mso_l3out" "invalid" {
-  template_id = "00000000-0000-0000-0000-000000000000"
-  name        = "invalid_annotations"
-  vrf_uuid    = "00000000-0000-0000-0000-000000000000"
-  annotations = { "" = "network" }
-}`,
+				PreConfig:   func() { fmt.Println("Test: Reject an empty standalone annotation value") },
+				Config:      testAccMSOL3OutAnnotationEmptyValueConfig(),
 				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
 			},
 			{
-				PreConfig: func() { fmt.Println("Test: Reject a null value in the inline annotation map") },
-				Config: `resource "mso_l3out" "invalid" {
-  template_id = "00000000-0000-0000-0000-000000000000"
-  name        = "invalid_annotations"
-  vrf_uuid    = "00000000-0000-0000-0000-000000000000"
-  annotations = { owner = null }
-}`,
+				PreConfig:   func() { fmt.Println("Test: Reject an empty key in the inline annotation map") },
+				Config:      testAccMSOL3OutAnnotationsEmptyKeyConfig(),
+				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject an empty value in the inline annotation map") },
+				Config:      testAccMSOL3OutAnnotationsEmptyValueConfig(),
+				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject a null value in the inline annotation map") },
+				Config:      testAccMSOL3OutAnnotationsNullValueConfig(),
 				ExpectError: regexp.MustCompile(`Null Map Value`),
 			},
 		},
 	})
+}
+
+func testAccMSOL3OutAnnotationEmptyKeyConfig() string {
+	return `resource "mso_l3out_annotation" "invalid" {
+  template_id = "00000000-0000-0000-0000-000000000000"
+  l3out_uuid  = "00000000-0000-0000-0000-000000000000"
+  key         = ""
+  value       = "network"
+}`
+}
+
+func testAccMSOL3OutAnnotationsEmptyKeyConfig() string {
+	return `resource "mso_l3out" "invalid" {
+  template_id = "00000000-0000-0000-0000-000000000000"
+  name        = "invalid_annotations"
+  vrf_uuid    = "00000000-0000-0000-0000-000000000000"
+  annotations = { "" = "network" }
+}`
+}
+
+func testAccMSOL3OutAnnotationsEmptyValueConfig() string {
+	return `resource "mso_l3out" "invalid" {
+  template_id = "00000000-0000-0000-0000-000000000000"
+  name        = "invalid_annotations"
+  vrf_uuid    = "00000000-0000-0000-0000-000000000000"
+  annotations = { owner = "" }
+}`
+}
+
+func testAccMSOL3OutAnnotationsNullValueConfig() string {
+	return `resource "mso_l3out" "invalid" {
+  template_id = "00000000-0000-0000-0000-000000000000"
+  name        = "invalid_annotations"
+  vrf_uuid    = "00000000-0000-0000-0000-000000000000"
+  annotations = { owner = null }
+}`
 }
