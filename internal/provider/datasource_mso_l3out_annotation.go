@@ -76,7 +76,7 @@ func (d *L3OutAnnotationDataSource) Read(ctx context.Context, request datasource
 		config.L3OutUUID.ValueString(),
 		resolved.Object,
 	); err != nil {
-		response.Diagnostics.AddError("Failed to Read L3Out Template", err.Error())
+		response.Diagnostics.AddError("Failed to Read L3Out Annotation", err.Error())
 		return
 	}
 	response.Diagnostics.Append(response.State.Set(ctx, &annotation)...)
