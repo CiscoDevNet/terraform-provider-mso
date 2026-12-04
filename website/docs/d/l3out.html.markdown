@@ -39,7 +39,7 @@ The full example also creates route-map contexts and separate match-rule and set
 ### Required
 
 - `template_id` (String) The UUID of the L3Out template to read.
-    - **API**: template `templateId`, request path `{template_id}`.
+    - **API**: `templateId`.
 - `name` (String) The name of the L3Out to select within that template.
     - **API**: `l3outTemplate.l3outs[].name`.
 
@@ -104,11 +104,29 @@ None.
 - `annotations` (Map of String) The L3Out annotations keyed by annotation key.
     - **API**: `l3outTemplate.l3outs[].tagAnnotations[]`, using `tagKey` and `tagValue`.
 
+- `node_groups` (Map of Object) Node group policies keyed by name. Authentication keys cannot be read from NDO and are not exposed by this data source.
+    - **API**: `l3outTemplate.l3outs[].nodeGroups[]`.
+    - `description` (String) The node group description.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].description`.
+    - `node_routing_policy_uuid` (String) The referenced tenant node routing policy UUID.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].nodeRoutingPolicyRef`.
+    - `target_dscp` (String) The node group DSCP level.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].targetDscp`.
+    - `bfd_multi_hop` (Object) The multi-hop BFD authentication settings.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop`.
+        - `enabled` (Boolean) Whether the multi-hop BFD authentication settings object exists in NDO.
+            - **API**: Presence of `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop`.
+        - `authentication_enabled` (Boolean) Whether BFD authentication is enabled.
+            - **API**: `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop.authEnabled`.
+        - `key_id` (Number) The BFD authentication key ID.
+            - **API**: `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop.keyID`.
+
 ## References
 
 ### Related Terraform Objects
 
 - [mso_l3out_annotation data source](/docs/providers/mso/d/l3out_annotation.html)
+- [mso_l3out_node_group_policy data source](/docs/providers/mso/d/l3out_node_group_policy.html)
 - [mso_l3out resource](/docs/providers/mso/r/l3out.html)
 
 ### External Documentation
