@@ -70,6 +70,11 @@ resource "mso_esg" "example" {
   preferred_group      = false
   deployment_immediacy = "lazy"
 
+  annotations = {
+    owner   = "platform-team"
+    purpose = "application-security"
+  }
+
   vrf = {
     name = mso_schema_template_vrf.example.name
   }

@@ -308,7 +308,7 @@ func setESGResourceState(ctx context.Context, data models.ESGModel, decodeErr er
 
 // esgDiagnosticTitle distinguishes a missing schema or child from a malformed
 // response. Resource readers decide which missing paths to remove from state.
-func esgDiagnosticTitle(err error, _ string) string {
+func esgDiagnosticTitle(err error, missingChildTitle string) string {
 	if errors.Is(err, ndoapi.ErrNotFound) {
 		return "ESG Schema Not Found"
 	}
@@ -321,6 +321,11 @@ func esgDiagnosticTitle(err error, _ string) string {
 			return "ESG ANP Not Found"
 		case "esgs":
 			return "ESG Not Found"
+		case "tagAnnotations":
+			if missingChildTitle != "" {
+				return missingChildTitle
+			}
+			return "ESG Annotation Not Found"
 		}
 	}
 	return "Failed to Read ESG Schema"

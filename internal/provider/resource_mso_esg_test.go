@@ -10,7 +10,138 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 )
+
+func TestAccMSOESGAnnotations(t *testing.T) {
+	name := testAccResourceName("terraform_esg_annotations")
+	siteName := testAccSiteName()
+	var schemaID, templateName, anpName, esgName string
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create an ESG with inline annotations sharing a value") },
+				Config:    testAccMSOESGAnnotationsCreateConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCaptureESGIdentifiers("mso_esg.test", &schemaID, &templateName, &anpName, &esgName),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.%", "2"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.owner", "shared"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.purpose", "shared"),
+					testAccCheckESGAnnotations(&schemaID, &templateName, &anpName, &esgName, map[string]string{
+						"owner": "shared", "purpose": "shared",
+					}),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Reorder inline ESG annotation keys without changing the plan") },
+				Config:    testAccMSOESGAnnotationsReorderedConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: testAccCheckESGAnnotations(&schemaID, &templateName, &anpName, &esgName, map[string]string{
+					"owner": "shared", "purpose": "shared",
+				}),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Update one inline ESG annotation and remove another") },
+				Config:    testAccMSOESGAnnotationsRemoveOneConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.%", "1"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.owner", "operations"),
+					testAccCheckESGAnnotations(&schemaID, &templateName, &anpName, &esgName, map[string]string{"owner": "operations"}),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Preserve remote ESG annotations when the map is omitted")
+					testAccReplaceESGAnnotations(t, schemaID, templateName, anpName, esgName, models.AnnotationsModel{
+						"owner": "operations", "external": "outside-terraform",
+					})
+				},
+				Config: testAccMSOESGAnnotationsOmittedConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "description", "annotations omitted"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.%", "2"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.external", "outside-terraform"),
+					testAccCheckESGAnnotations(&schemaID, &templateName, &anpName, &esgName, map[string]string{
+						"owner": "operations", "external": "outside-terraform",
+					}),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Clear every ESG annotation with an explicit empty map") },
+				Config:    testAccMSOESGAnnotationsClearConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.%", "0"),
+					testAccCheckESGAnnotations(&schemaID, &templateName, &anpName, &esgName, map[string]string{}),
+				),
+			},
+		},
+	})
+}
+
+func TestAccMSOESGAnnotationsComputed(t *testing.T) {
+	name := testAccResourceName("terraform_esg_annotations_computed")
+	siteName := testAccSiteName()
+	var schemaID, templateName, anpName, esgName string
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create an ESG with a computed inline annotation map") },
+				Config:    testAccMSOESGComputedAnnotationsCreateConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply:             []plancheck.PlanCheck{plancheck.ExpectUnknownValue("mso_esg.test", tfjsonpath.New("annotations"))},
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCaptureESGIdentifiers("mso_esg.test", &schemaID, &templateName, &anpName, &esgName),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.%", "2"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.owner", "computed-network"),
+					testAccCheckESGAnnotations(&schemaID, &templateName, &anpName, &esgName, map[string]string{
+						"owner": "computed-network", "purpose": "application-security",
+					}),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Update an ESG with a computed inline annotation map") },
+				Config:    testAccMSOESGComputedAnnotationsUpdateConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply:             []plancheck.PlanCheck{plancheck.ExpectUnknownValue("mso_esg.test", tfjsonpath.New("annotations"))},
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.%", "1"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.owner", "computed-operations"),
+					testAccCheckESGAnnotations(&schemaID, &templateName, &anpName, &esgName, map[string]string{"owner": "computed-operations"}),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Clear ESG annotations with a computed empty map") },
+				Config:    testAccMSOESGComputedAnnotationsClearConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply:             []plancheck.PlanCheck{plancheck.ExpectUnknownValue("mso_esg.test", tfjsonpath.New("annotations"))},
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.%", "0"),
+					testAccCheckESGAnnotations(&schemaID, &templateName, &anpName, &esgName, map[string]string{}),
+				),
+			},
+		},
+	})
+}
 
 func TestAccMSOESGResource(t *testing.T) {
 	name := testAccResourceName("terraform_esg")
@@ -33,6 +164,8 @@ func TestAccMSOESGResource(t *testing.T) {
 					resource.TestCheckResourceAttr("mso_esg.test", "shutdown", "false"),
 					resource.TestCheckResourceAttr("mso_esg.test", "preferred_group", "false"),
 					resource.TestCheckResourceAttr("mso_esg.test", "deployment_immediacy", "lazy"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.%", "1"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.managed_by", "platform-team"),
 					resource.TestCheckResourceAttrPair("mso_esg.test", "vrf.name", "mso_schema_template_vrf.esg_test", "name"),
 					resource.TestCheckResourceAttrPair("mso_esg.test", "vrf.schema_id", "mso_schema.esg_test", "id"),
 					resource.TestCheckResourceAttr("mso_esg.test", "vrf.template_name", name+"_template"),
@@ -49,6 +182,7 @@ func TestAccMSOESGResource(t *testing.T) {
 					resource.TestCheckResourceAttr("mso_esg.test", "preferred_group", "true"),
 					resource.TestCheckResourceAttr("mso_esg.test", "deployment_immediacy", "immediate"),
 					resource.TestCheckResourceAttr("mso_esg.test", "vrf.name", name+"_vrf"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.managed_by", "platform-team"),
 				),
 			},
 			{
@@ -62,6 +196,7 @@ func TestAccMSOESGResource(t *testing.T) {
 					resource.TestCheckResourceAttr("mso_esg.test", "preferred_group", "true"),
 					resource.TestCheckResourceAttr("mso_esg.test", "deployment_immediacy", "immediate"),
 					resource.TestCheckResourceAttr("mso_esg.test", "vrf.name", name+"_vrf"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.managed_by", "platform-team"),
 				),
 			},
 			{
@@ -74,6 +209,7 @@ func TestAccMSOESGResource(t *testing.T) {
 					resource.TestCheckResourceAttr("mso_esg.test", "shutdown", "false"),
 					resource.TestCheckResourceAttr("mso_esg.test", "preferred_group", "false"),
 					resource.TestCheckResourceAttr("mso_esg.test", "deployment_immediacy", "lazy"),
+					resource.TestCheckResourceAttr("mso_esg.test", "annotations.%", "0"),
 					resource.TestCheckResourceAttr("mso_esg.test", "vrf.name", name+"_vrf"),
 				),
 			},
@@ -337,6 +473,7 @@ resource "mso_esg" "test" {
   anp_name      = mso_schema_template_anp.esg_test.name
   name          = %q
   vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  annotations   = { managed_by = "platform-team" }
 }
 `, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_template", name+"_esg")
 }
@@ -349,6 +486,7 @@ resource "mso_esg" "test" {
   anp_name      = mso_schema_template_anp.esg_test.name
   name          = %q
   vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  annotations   = { managed_by = "platform-team" }
 }
 `, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_replacement_esg")
 }
@@ -394,6 +532,7 @@ resource "mso_esg" "test" {
   shutdown            = false
   preferred_group     = false
   deployment_immediacy = "lazy"
+  annotations         = {}
 }
 `, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_template", name+"_esg")
 }
@@ -554,6 +693,7 @@ resource "mso_esg" "test" {
   template_name = mso_schema_site.esg_test.template_name
   anp_name      = mso_schema_template_anp.esg_test.name
   name          = %q
+  annotations   = { managed_by = "platform-team" }
 }
 `, testAccMSOESGPrerequisitesConfig(name, siteName), esgName)
 }
@@ -694,4 +834,130 @@ func testAccDeleteESG(t *testing.T, schemaID, templateName, anpName, esgName str
 	); err != nil {
 		t.Fatalf("unable to delete ESG out of band: %v", err)
 	}
+}
+
+func testAccMSOESGAnnotationsCreateConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  annotations = {
+    owner   = "shared"
+    purpose = "shared"
+  }
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccMSOESGAnnotationsReorderedConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  annotations = {
+    purpose = "shared"
+    owner   = "shared"
+  }
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccMSOESGAnnotationsRemoveOneConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  annotations   = { owner = "operations" }
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccMSOESGAnnotationsOmittedConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  description   = "annotations omitted"
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccMSOESGAnnotationsClearConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  description   = "annotations omitted"
+  annotations   = {}
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccMSOESGComputedAnnotationsCreateConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "terraform_data" "annotations" {
+  input = {
+    owner   = "computed-network"
+    purpose = "application-security"
+  }
+}
+
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  annotations   = terraform_data.annotations.output
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccMSOESGComputedAnnotationsUpdateConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "terraform_data" "annotations" {
+  input = { owner = "computed-operations" }
+}
+
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  annotations   = terraform_data.annotations.output
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccMSOESGComputedAnnotationsClearConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "terraform_data" "annotations" {
+  input = {}
+}
+
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  annotations   = terraform_data.annotations.output
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg")
 }

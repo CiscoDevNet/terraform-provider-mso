@@ -35,6 +35,7 @@ func TestAccMSOESGDataSource(t *testing.T) {
 					resource.TestCheckResourceAttrPair("data.mso_esg.test", "vrf.schema_id", "mso_schema.esg_test", "id"),
 					resource.TestCheckResourceAttr("data.mso_esg.test", "vrf.template_name", name+"_template"),
 					resource.TestCheckResourceAttr("data.mso_esg.test", "deployment_immediacy", "lazy"),
+					resource.TestCheckResourceAttr("data.mso_esg.test", "annotations.managed_by", "platform-team"),
 				),
 			},
 			{
@@ -55,6 +56,7 @@ func TestAccMSOESGDataSource(t *testing.T) {
 					resource.TestCheckResourceAttrPair("data.mso_esg.test", "vrf.schema_id", "mso_schema.esg_test", "id"),
 					resource.TestCheckResourceAttr("data.mso_esg.test", "vrf.template_name", name+"_template"),
 					resource.TestCheckResourceAttr("data.mso_esg.test", "deployment_immediacy", "immediate"),
+					resource.TestCheckResourceAttr("data.mso_esg.test", "annotations.managed_by", "platform-team"),
 				),
 			},
 		},
@@ -103,6 +105,7 @@ resource "mso_esg" "test" {
   anp_name      = mso_schema_template_anp.esg_test.name
   name          = %q
   vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  annotations   = { managed_by = "platform-team" }
 }
 data "mso_esg" "test" {
   schema_id     = mso_esg.test.schema_id

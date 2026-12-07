@@ -32,6 +32,7 @@ type ESGModel struct {
 	IntraESG            types.String `tfsdk:"intra_esg"`
 	Shutdown            types.Bool   `tfsdk:"shutdown"`
 	PreferredGroup      types.Bool   `tfsdk:"preferred_group"`
+	Annotations         types.Map    `tfsdk:"annotations"`
 	VRF                 types.Object `tfsdk:"vrf"`
 	DeploymentImmediacy types.String `tfsdk:"deployment_immediacy"`
 }
@@ -219,7 +220,8 @@ func ESGResourceSchema() schema.Schema {
 				},
 				MarkdownDescription: "Whether the ESG is included in the preferred group.",
 			},
-			"vrf": esgVRFResourceSchema(),
+			"annotations": annotationsResourceAttribute(),
+			"vrf":         esgVRFResourceSchema(),
 			"deployment_immediacy": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
@@ -279,7 +281,8 @@ func ESGDataSourceSchema() datasourceschema.Schema {
 				Computed:            true,
 				MarkdownDescription: "Whether the ESG is included in the preferred group.",
 			},
-			"vrf": esgVRFDataSourceSchema(),
+			"annotations": annotationsDataSourceAttribute(),
+			"vrf":         esgVRFDataSourceSchema(),
 			"deployment_immediacy": datasourceschema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Deployment immediacy of the ESG.",
@@ -291,7 +294,7 @@ func ESGDataSourceSchema() datasourceschema.Schema {
 // SetFromNDOObject translates an NDO ESG and retains confirmed identity if a
 // later field cannot be decoded.
 func (data *ESGModel) SetFromNDOObject(
-	_ context.Context,
+	ctx context.Context,
 	schemaID, templateName, anpName string,
 	object map[string]any,
 ) error {
@@ -330,6 +333,15 @@ func (data *ESGModel) SetFromNDOObject(
 		return err
 	}
 	data.PreferredGroup = types.BoolValue(preferredGroup)
+	var annotations AnnotationsModel
+	if err := annotations.SetFromNDOObject(object); err != nil {
+		return fmt.Errorf("decoding ESG annotations: %w", err)
+	}
+	var annotationDiagnostics diag.Diagnostics
+	data.Annotations = annotations.TerraformValue(ctx, &annotationDiagnostics)
+	if annotationDiagnostics.HasError() {
+		return fmt.Errorf("building ESG annotation state: %s", annotationDiagnostics.Errors()[0].Detail())
+	}
 	deploymentImmediacy, deploymentImmediacyExists, err := ndoapi.StringField(object, "deploymentImmediacy", ndoapi.OptionalField)
 	if err != nil {
 		return err
@@ -352,8 +364,8 @@ func (data *ESGModel) SetFromNDOObject(
 }
 
 // ToPayload builds an ESG from planned values. Configuration determines
-// which optional fields the resource manages.
-func (data ESGModel) ToPayload(_ context.Context, configuration ESGModel, diagnostics *diag.Diagnostics) map[string]any {
+// whether the resource owns optional fields such as the annotation map.
+func (data ESGModel) ToPayload(ctx context.Context, configuration ESGModel, diagnostics *diag.Diagnostics) map[string]any {
 	vrf := vrfReferenceFromTerraform(data.VRF, configuration.VRF, VRFReference{
 		SchemaID:     data.SchemaID.ValueString(),
 		TemplateName: data.TemplateName.ValueString(),
@@ -376,13 +388,29 @@ func (data ESGModel) ToPayload(_ context.Context, configuration ESGModel, diagno
 	data.forEachConfiguredScalar(configuration, func(attribute string, value any) {
 		payload[attribute] = value
 	})
+	if !configuration.Annotations.IsNull() {
+		annotations := AnnotationsModelFromTerraform(ctx, data.Annotations, diagnostics)
+		if annotations != nil {
+			payload["tagAnnotations"] = annotations.ToPayload()
+		}
+	}
 	return payload
 }
 
 // BuildESGPatchOperations compares configured values with the latest NDO ESG.
-func BuildESGPatchOperations(_ context.Context, resolved ndoapi.ResolvedObject, plan, configuration ESGModel, diagnostics *diag.Diagnostics) *ndoapi.PatchOperations {
+func BuildESGPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject, plan, configuration ESGModel, diagnostics *diag.Diagnostics) *ndoapi.PatchOperations {
 	operations := ndoapi.NewPatchOperations(resolved.Object, resolved.PatchPath())
 	plan.forEachConfiguredScalar(configuration, operations.Set)
+	if !configuration.Annotations.IsNull() {
+		annotations := AnnotationsModelFromTerraform(ctx, plan.Annotations, diagnostics)
+		if diagnostics.HasError() {
+			return operations
+		}
+		if err := annotations.AddPatchOperations(operations, resolved.Object); err != nil {
+			diagnostics.AddError("Failed to Update ESG Annotations", err.Error())
+			return operations
+		}
+	}
 	if !configuration.VRF.IsNull() {
 		currentVRF, err := vrfReferenceFromNDO(resolved.Object)
 		if err != nil {

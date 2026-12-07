@@ -64,6 +64,8 @@ None.
     - **API**: `templates[].anps[].esgs[].shutdown`.
 - `preferred_group` (Boolean) Whether the ESG is included in the preferred group.
     - **API**: `templates[].anps[].esgs[].preferredGroup`.
+- `annotations` (Map of String) The ESG annotations keyed by annotation key.
+    - **API**: `templates[].anps[].esgs[].tagAnnotations[]`, using `tagKey` and `tagValue`.
 - `vrf` (Object) The VRF associated with the ESG.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF.
@@ -77,6 +79,7 @@ None.
 ### Related Terraform Objects
 
 - [mso_esg resource](/docs/providers/mso/r/esg.html)
+- [mso_esg_annotation data source](/docs/providers/mso/d/esg_annotation.html)
 
 ### External Documentation
 

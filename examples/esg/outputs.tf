@@ -7,3 +7,8 @@ output "vrf_reference" {
   description = "Resolved VRF reference read from the ESG."
   value       = data.mso_esg.example.vrf
 }
+
+output "annotations" {
+  description = "All ESG annotations read from the ESG."
+  value       = data.mso_esg.example.annotations
+}
