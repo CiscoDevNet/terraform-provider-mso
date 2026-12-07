@@ -1,0 +1,697 @@
+package provider
+
+import (
+	"fmt"
+	"regexp"
+	"testing"
+
+	"github.com/CiscoDevNet/terraform-provider-mso/internal/models"
+	"github.com/CiscoDevNet/terraform-provider-mso/internal/ndoapi"
+	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
+)
+
+func TestAccMSOESGResource(t *testing.T) {
+	name := testAccResourceName("terraform_esg")
+	siteName := testAccSiteName()
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create ESG with default attributes") },
+				Config:    testAccMSOESGCreateConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCheckESGCompositeID("mso_esg.test"),
+					resource.TestCheckResourceAttr("mso_esg.test", "name", name+"_esg"),
+					resource.TestCheckResourceAttr("mso_esg.test", "display_name", name+"_esg"),
+					resource.TestCheckResourceAttr("mso_esg.test", "shutdown", "false"),
+					resource.TestCheckResourceAttr("mso_esg.test", "preferred_group", "false"),
+					resource.TestCheckResourceAttr("mso_esg.test", "deployment_immediacy", "lazy"),
+					resource.TestCheckResourceAttrPair("mso_esg.test", "vrf.name", "mso_schema_template_vrf.esg_test", "name"),
+					resource.TestCheckResourceAttrPair("mso_esg.test", "vrf.schema_id", "mso_schema.esg_test", "id"),
+					resource.TestCheckResourceAttr("mso_esg.test", "vrf.template_name", name+"_template"),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Update ESG attributes and preserve its VRF") },
+				Config:    testAccMSOESGUpdateConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "display_name", name+" ESG updated"),
+					resource.TestCheckResourceAttr("mso_esg.test", "description", "ESG acceptance test"),
+					resource.TestCheckResourceAttr("mso_esg.test", "intra_esg", "enforced"),
+					resource.TestCheckResourceAttr("mso_esg.test", "shutdown", "true"),
+					resource.TestCheckResourceAttr("mso_esg.test", "preferred_group", "true"),
+					resource.TestCheckResourceAttr("mso_esg.test", "deployment_immediacy", "immediate"),
+					resource.TestCheckResourceAttr("mso_esg.test", "vrf.name", name+"_vrf"),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Preserve omitted optional attributes during an unrelated update") },
+				Config:    testAccMSOESGOmittedOptionalUpdateConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "display_name", name+" ESG updated"),
+					resource.TestCheckResourceAttr("mso_esg.test", "description", "ESG description-only update"),
+					resource.TestCheckResourceAttr("mso_esg.test", "intra_esg", "enforced"),
+					resource.TestCheckResourceAttr("mso_esg.test", "shutdown", "true"),
+					resource.TestCheckResourceAttr("mso_esg.test", "preferred_group", "true"),
+					resource.TestCheckResourceAttr("mso_esg.test", "deployment_immediacy", "immediate"),
+					resource.TestCheckResourceAttr("mso_esg.test", "vrf.name", name+"_vrf"),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Clear optional ESG values and explicitly disable boolean attributes") },
+				Config:    testAccMSOESGClearOptionalValuesConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "display_name", name+" ESG updated"),
+					resource.TestCheckResourceAttr("mso_esg.test", "description", ""),
+					resource.TestCheckResourceAttr("mso_esg.test", "intra_esg", "unenforced"),
+					resource.TestCheckResourceAttr("mso_esg.test", "shutdown", "false"),
+					resource.TestCheckResourceAttr("mso_esg.test", "preferred_group", "false"),
+					resource.TestCheckResourceAttr("mso_esg.test", "deployment_immediacy", "lazy"),
+					resource.TestCheckResourceAttr("mso_esg.test", "vrf.name", name+"_vrf"),
+				),
+			},
+			{
+				PreConfig:         func() { fmt.Println("Test: Import ESG using the string ID") },
+				Config:            testAccMSOESGClearOptionalValuesConfig(name, siteName),
+				ResourceName:      "mso_esg.test",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				PreConfig:       func() { fmt.Println("Test: Import ESG using resource identity") },
+				Config:          testAccMSOESGClearOptionalValuesConfig(name, siteName),
+				ResourceName:    "mso_esg.test",
+				ImportState:     true,
+				ImportStateKind: resource.ImportBlockWithResourceIdentity,
+				ImportStateCheck: func(states []*terraform.InstanceState) error {
+					if len(states) != 1 {
+						return fmt.Errorf("expected one imported ESG, got %d", len(states))
+					}
+					attributes := states[0].Attributes
+					if attributes["template_name"] != name+"_template" || attributes["anp_name"] != name+"_anp" || attributes["name"] != name+"_esg" {
+						return fmt.Errorf("unexpected imported ESG identity: %q/%q/%q", attributes["template_name"], attributes["anp_name"], attributes["name"])
+					}
+					return nil
+				},
+			},
+			{
+				PreConfig:     func() { fmt.Println("Test: Reject an invalid ESG import ID") },
+				Config:        testAccMSOESGClearOptionalValuesConfig(name, siteName),
+				ResourceName:  "mso_esg.test",
+				ImportState:   true,
+				ImportStateId: "invalid-esg-import-id",
+				ExpectError:   regexp.MustCompile(`The import ID must be in the form`),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Replace the ESG VRF association") },
+				Config:    testAccMSOESGVRFUpdateConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "vrf.name", name+"_alternate_vrf"),
+					resource.TestCheckResourceAttrPair("mso_esg.test", "vrf.schema_id", "mso_schema.esg_test", "id"),
+					resource.TestCheckResourceAttr("mso_esg.test", "vrf.template_name", name+"_template"),
+				),
+			},
+		},
+	})
+}
+
+func TestAccMSOESGResourceCrossSchemaVRF(t *testing.T) {
+	name := testAccResourceName("terraform_esg_cross_schema_vrf")
+	siteName := testAccSiteName()
+	const esg = "mso_esg.test"
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create an ESG with a VRF in another schema and template") },
+				Config:    testAccMSOESGCrossSchemaVRFConfig(name, siteName),
+				Check:     testAccCheckESGVRFAssociation(esg, "mso_schema_template_vrf.remote"),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Change the VRF name and preserve its remote schema and template") },
+				Config:    testAccMSOESGRemoteVRFNameUpdateConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(esg, plancheck.ResourceActionUpdate)},
+				},
+				Check: testAccCheckESGVRFAssociation(esg, "mso_schema_template_vrf.remote_alternate"),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Update the ESG to a VRF in its own schema and template") },
+				Config:    testAccMSOESGLocalVRFConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(esg, plancheck.ResourceActionUpdate)},
+				},
+				Check: testAccCheckESGVRFAssociation(esg, "mso_schema_template_vrf.esg_test"),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Update the ESG to a VRF in another schema and template") },
+				Config:    testAccMSOESGCrossSchemaVRFConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(esg, plancheck.ResourceActionUpdate)},
+				},
+				Check: testAccCheckESGVRFAssociation(esg, "mso_schema_template_vrf.remote"),
+			},
+		},
+	})
+}
+
+func TestAccMSOESGResourceLifecycle(t *testing.T) {
+	name := testAccResourceName("terraform_esg_lifecycle")
+	siteName := testAccSiteName()
+	var schemaID, templateName, anpName, esgName string
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create ESG before out-of-band deletion") },
+				Config:    testAccMSOESGCreateConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCaptureESGIdentifiers("mso_esg.test", &schemaID, &templateName, &anpName, &esgName),
+					resource.TestCheckResourceAttr("mso_esg.test", "name", name+"_esg"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Recreate ESG deleted out of band")
+					testAccDeleteESG(t, schemaID, templateName, anpName, esgName)
+				},
+				Config: testAccMSOESGCreateConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "name", name+"_esg"),
+					resource.TestCheckResourceAttr("mso_esg.test", "vrf.name", name+"_vrf"),
+				),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject an ESG replacement without its required VRF during planning") },
+				Config:      testAccMSOESGMissingVRFConfig(name, siteName, name+"_replacement_esg"),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`Missing Required Attribute`),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Replace ESG when its name changes") },
+				Config:    testAccMSOESGReplacementConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("mso_esg.test", plancheck.ResourceActionDestroyBeforeCreate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "name", name+"_replacement_esg"),
+					testAccCheckESGCompositeID("mso_esg.test"),
+					testAccCheckESGAbsent(&schemaID, &templateName, &anpName, &esgName),
+				),
+			},
+		},
+	})
+}
+
+func TestAccMSOESGResourceInvalid(t *testing.T) {
+	name := testAccResourceName("terraform_esg_invalid")
+	siteName := testAccSiteName()
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject ESG creation without its required VRF during planning") },
+				Config:      testAccMSOESGMissingVRFConfig(name, siteName, name+"_esg"),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`Missing Required Attribute`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject an empty VRF schema ID") },
+				Config:      testAccMSOESGEmptyVRFScopeConfig(name, siteName, "schema_id"),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`Attribute vrf\.schema_id string length must be at least 1`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject an empty VRF template name") },
+				Config:      testAccMSOESGEmptyVRFScopeConfig(name, siteName, "template_name"),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`Attribute vrf\.template_name string length must be at least 1`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject a second resource for the same ESG") },
+				Config:      testAccMSOESGDuplicateConfig(name, siteName),
+				ExpectError: regexp.MustCompile(`ESG Already Exists`),
+			},
+		},
+	})
+}
+
+func TestAccMSOESGResourceInvalidReferences(t *testing.T) {
+	name := testAccResourceName("terraform_esg_invalid_reference")
+	siteName := testAccSiteName()
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject ESG creation in a nonexistent template") },
+				Config:      testAccMSOESGMissingTemplateConfig(name, siteName),
+				ExpectError: regexp.MustCompile(`ESG Template Not Found`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject ESG creation in a nonexistent ANP") },
+				Config:      testAccMSOESGInvalidANPConfig(name, siteName),
+				ExpectError: regexp.MustCompile(`ESG ANP Not Found`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject ESG creation in a nonexistent schema") },
+				Config:      testAccMSOESGMissingSchemaConfig(),
+				ExpectError: regexp.MustCompile(`ESG Schema Not Found`),
+			},
+		},
+	})
+}
+
+func testAccMSOESGPrerequisitesConfig(name, siteName string) string {
+	return fmt.Sprintf(`
+data "mso_site" "esg_test" {
+  name = %q
+}
+resource "mso_tenant" "esg_test" {
+  name = %q
+  site_associations {
+    site_id = data.mso_site.esg_test.id
+  }
+}
+resource "mso_schema" "esg_test" {
+  name = %q
+  template {
+    name = %q
+    display_name = %q
+    tenant_id = mso_tenant.esg_test.id
+  }
+}
+resource "mso_schema_site" "esg_test" {
+  schema_id = mso_schema.esg_test.id
+  site_id = data.mso_site.esg_test.id
+  template_name = %q
+}
+resource "mso_schema_template_vrf" "esg_test" {
+  name = %q
+  display_name = %q
+  schema_id = mso_schema.esg_test.id
+  template = %q
+  preferred_group = true
+  depends_on = [mso_schema_site.esg_test]
+}
+resource "mso_schema_template_anp" "esg_test" {
+  schema_id = mso_schema.esg_test.id
+  template = %q
+  name = %q
+  display_name = %q
+  depends_on = [mso_schema_template_vrf.esg_test]
+}
+`, siteName, name+"_tenant", name+"_schema", name+"_template", name+"_template", name+"_template", name+"_vrf", name+"_vrf", name+"_template", name+"_template", name+"_anp", name+"_anp")
+}
+
+func testAccMSOESGCreateConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = %q
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_template", name+"_esg")
+}
+
+func testAccMSOESGReplacementConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_replacement_esg")
+}
+
+func testAccMSOESGUpdateConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id          = mso_schema.esg_test.id
+  template_name      = %q
+  anp_name           = mso_schema_template_anp.esg_test.name
+  name               = %q
+  display_name       = %q
+  description        = "ESG acceptance test"
+  intra_esg           = "enforced"
+  shutdown           = true
+  preferred_group    = true
+  deployment_immediacy = "immediate"
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_template", name+"_esg", name+" ESG updated")
+}
+
+func testAccMSOESGOmittedOptionalUpdateConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = %q
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  description   = "ESG description-only update"
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_template", name+"_esg")
+}
+
+func testAccMSOESGClearOptionalValuesConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id           = mso_schema.esg_test.id
+  template_name       = %q
+  anp_name            = mso_schema_template_anp.esg_test.name
+  name                = %q
+  description         = ""
+  intra_esg           = "unenforced"
+  shutdown            = false
+  preferred_group     = false
+  deployment_immediacy = "lazy"
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_template", name+"_esg")
+}
+
+func testAccMSOESGVRFUpdateConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_schema_template_vrf" "esg_test_alternate" {
+  name         = %q
+  display_name = %q
+  schema_id    = mso_schema.esg_test.id
+  template     = %q
+  depends_on   = [mso_schema_site.esg_test]
+}
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = %q
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf = {
+    name          = mso_schema_template_vrf.esg_test_alternate.name
+    schema_id     = mso_schema.esg_test.id
+    template_name = %q
+  }
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_alternate_vrf", name+"_alternate_vrf", name+"_template", name+"_template", name+"_esg", name+"_template")
+}
+
+func testAccMSOESGCrossSchemaVRFPrerequisitesConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_schema" "remote" {
+  name = %[2]q
+
+  template {
+    name         = %[3]q
+    display_name = %[3]q
+    tenant_id    = mso_tenant.esg_test.id
+  }
+}
+
+resource "mso_schema_site" "remote" {
+  schema_id     = mso_schema.remote.id
+  template_name = one(mso_schema.remote.template).name
+  site_id       = data.mso_site.esg_test.id
+}
+
+resource "mso_schema_template_vrf" "remote" {
+  schema_id    = mso_schema_site.remote.schema_id
+  template     = mso_schema_site.remote.template_name
+  name         = %[4]q
+  display_name = %[4]q
+}
+
+resource "mso_schema_template_vrf" "remote_alternate" {
+  schema_id    = mso_schema_template_vrf.remote.schema_id
+  template     = mso_schema_template_vrf.remote.template
+  name         = %[5]q
+  display_name = %[5]q
+}
+`,
+		testAccMSOESGPrerequisitesConfig(name, siteName),
+		name+"_remote_schema",
+		name+"_remote_template",
+		name+"_remote_vrf",
+		name+"_remote_alternate_vrf",
+	)
+}
+
+func testAccMSOESGCrossSchemaVRFConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema_site.esg_test.schema_id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+
+  vrf = {
+    name          = mso_schema_template_vrf.remote.name
+    schema_id     = mso_schema_template_vrf.remote.schema_id
+    template_name = mso_schema_template_vrf.remote.template
+  }
+}
+`, testAccMSOESGCrossSchemaVRFPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccMSOESGLocalVRFConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema_site.esg_test.schema_id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+
+  vrf = {
+    name          = mso_schema_template_vrf.esg_test.name
+    schema_id     = mso_schema_template_vrf.esg_test.schema_id
+    template_name = mso_schema_template_vrf.esg_test.template
+  }
+}
+`, testAccMSOESGCrossSchemaVRFPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccMSOESGRemoteVRFNameUpdateConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema_site.esg_test.schema_id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+
+  vrf = {
+    name = mso_schema_template_vrf.remote_alternate.name
+  }
+}
+`, testAccMSOESGCrossSchemaVRFPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccCheckESGVRFAssociation(esgResource, vrfResource string) resource.TestCheckFunc {
+	return resource.ComposeAggregateTestCheckFunc(
+		resource.TestCheckResourceAttrPair(esgResource, "schema_id", "mso_schema.esg_test", "id"),
+		resource.TestCheckResourceAttrPair(esgResource, "template_name", "mso_schema_site.esg_test", "template_name"),
+		resource.TestCheckResourceAttrPair(esgResource, "vrf.name", vrfResource, "name"),
+		resource.TestCheckResourceAttrPair(esgResource, "vrf.schema_id", vrfResource, "schema_id"),
+		resource.TestCheckResourceAttrPair(esgResource, "vrf.template_name", vrfResource, "template"),
+		func(state *terraform.State) error {
+			resources := state.RootModule().Resources
+			esgState, esgFound := resources[esgResource]
+			vrfState, vrfFound := resources[vrfResource]
+			if !esgFound || !vrfFound {
+				return fmt.Errorf("ESG %q or VRF %q is missing from Terraform state", esgResource, vrfResource)
+			}
+			esg := esgState.Primary.Attributes
+			vrf := vrfState.Primary.Attributes
+			schemaDocument, err := ndoapi.GetSchema(testAccAPIClient(), esg["schema_id"])
+			if err != nil {
+				return err
+			}
+			resolved, err := schemaDocument.FindRequired(models.ESGPath(esg["template_name"], esg["anp_name"], esg["name"]))
+			if err != nil {
+				return err
+			}
+			reference, _, err := ndoapi.StringField(resolved.Object, "vrfRef", ndoapi.RequiredNonEmptyField)
+			if err != nil {
+				return err
+			}
+			expected := fmt.Sprintf("/schemas/%s/templates/%s/vrfs/%s", vrf["schema_id"], vrf["template"], vrf["name"])
+			if reference != expected {
+				return fmt.Errorf("unexpected NDO ESG VRF reference %q, want %q", reference, expected)
+			}
+			return nil
+		},
+	)
+}
+
+func testAccMSOESGMissingVRFConfig(name, siteName, esgName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), esgName)
+}
+
+func testAccMSOESGEmptyVRFScopeConfig(name, siteName, scopeAttribute string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+
+  vrf = {
+    name = mso_schema_template_vrf.esg_test.name
+    %s = ""
+  }
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg", scopeAttribute)
+}
+
+func testAccMSOESGDuplicateConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = %q
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+}
+resource "mso_esg" "duplicate" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_esg.test.template_name
+  anp_name      = mso_esg.test.anp_name
+  name          = mso_esg.test.name
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  depends_on    = [mso_esg.test]
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_template", name+"_esg")
+}
+
+func testAccMSOESGMissingTemplateConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = "missing_template"
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg")
+}
+
+func testAccMSOESGInvalidANPConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = %q
+  anp_name      = "missing_anp"
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+}
+`, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_template", name+"_esg")
+}
+
+func testAccMSOESGMissingSchemaConfig() string {
+	return `resource "mso_esg" "test" {
+  schema_id     = "00000000-0000-0000-0000-000000000000"
+  template_name = "missing_template"
+  anp_name      = "missing_anp"
+  name          = "missing_esg"
+  vrf           = { name = "missing_vrf" }
+}`
+}
+
+func testAccCaptureESGIdentifiers(resourceName string, schemaID, templateName, anpName, esgName *string) resource.TestCheckFunc {
+	return func(state *terraform.State) error {
+		resourceState, exists := state.RootModule().Resources[resourceName]
+		if !exists {
+			return fmt.Errorf("resource %q not found in Terraform state", resourceName)
+		}
+		attributes := resourceState.Primary.Attributes
+		*schemaID = attributes["schema_id"]
+		*templateName = attributes["template_name"]
+		*anpName = attributes["anp_name"]
+		*esgName = attributes["name"]
+		return nil
+	}
+}
+
+func testAccCheckESGCompositeID(resourceName string) resource.TestCheckFunc {
+	return func(state *terraform.State) error {
+		resourceState, found := state.RootModule().Resources[resourceName]
+		if !found {
+			return fmt.Errorf("resource %q not found in Terraform state", resourceName)
+		}
+		attributes := resourceState.Primary.Attributes
+		expectedID := fmt.Sprintf("%s/%s/%s/%s", attributes["schema_id"], attributes["template_name"], attributes["anp_name"], attributes["name"])
+		if attributes["id"] != expectedID {
+			return fmt.Errorf("unexpected ESG ID %q, want %q", attributes["id"], expectedID)
+		}
+		return nil
+	}
+}
+
+func testAccCheckESGAbsent(schemaID, templateName, anpName, esgName *string) resource.TestCheckFunc {
+	return func(_ *terraform.State) error {
+		schemaDocument, err := ndoapi.GetSchema(testAccAPIClient(), *schemaID)
+		if err != nil {
+			return err
+		}
+		_, found, err := schemaDocument.Find(models.ESGPath(*templateName, *anpName, *esgName))
+		if err != nil {
+			return err
+		}
+		if found {
+			return fmt.Errorf("ESG %q still exists in ANP %q", *esgName, *anpName)
+		}
+		return nil
+	}
+}
+
+func testAccDeleteESG(t *testing.T, schemaID, templateName, anpName, esgName string) {
+	t.Helper()
+	if schemaID == "" || templateName == "" || anpName == "" || esgName == "" {
+		t.Fatal("cannot delete ESG out of band without its schema, template, ANP, and name")
+	}
+	schemaDocument, err := ndoapi.GetSchema(testAccAPIClient(), schemaID)
+	if err != nil {
+		t.Fatalf("unable to read ESG schema for out-of-band deletion: %v", err)
+	}
+	resolved, err := schemaDocument.FindRequired(models.ESGPath(templateName, anpName, esgName))
+	if err != nil {
+		t.Fatalf("unable to resolve ESG for out-of-band deletion: %v", err)
+	}
+	if _, err := testAccAPIClient().PatchbyID(
+		ndoapi.SchemaEndpoint(schemaID),
+		ndoapi.NewRemovePatchPayload(resolved.PatchPath()),
+	); err != nil {
+		t.Fatalf("unable to delete ESG out of band: %v", err)
+	}
+}

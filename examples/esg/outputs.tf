@@ -1,0 +1,9 @@
+output "esg_id" {
+  description = "Composite identity of the managed ESG."
+  value       = mso_esg.example.id
+}
+
+output "vrf_reference" {
+  description = "Resolved VRF reference read from the ESG."
+  value       = data.mso_esg.example.vrf
+}
