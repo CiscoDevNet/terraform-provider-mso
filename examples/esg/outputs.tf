@@ -32,3 +32,8 @@ output "external_epg_selectors" {
   description = "All external EPG selectors read from the ESG."
   value       = data.mso_esg.example.external_epg_selectors
 }
+
+output "subnet_selectors" {
+  description = "Subnet selectors observed on the ESG."
+  value       = data.mso_esg.example.subnet_selectors
+}

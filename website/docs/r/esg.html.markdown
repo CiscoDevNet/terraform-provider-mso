@@ -69,6 +69,10 @@ resource "mso_esg" "example" {
     description = "Example external EPG selector"
   }]
 
+  subnet_selectors = {
+    "192.0.2.0/24" = { description = "Application network" }
+  }
+
   vrf = {
     name = mso_schema_template_vrf.example.name
   }
@@ -138,6 +142,9 @@ See the [full ESG example](https://github.com/CiscoDevNet/terraform-provider-mso
         - `template_name` (String) The name of the template defining the target.
     - `description` (String) The description of the selector.
     - Omitted reference scope defaults to the ESG scope. See the [standalone schema](/docs/providers/mso/r/esg_external_epg_selector.html) for the target fields.
+- `subnet_selectors` (Map of Object) The subnet selectors keyed by IP address or CIDR. When configured, this map defines all selectors in the collection. During apply, Terraform removes existing selectors whose IP addresses or CIDRs are absent from the map. Omit to observe the collection without managing it. Set to `{}` to remove all entries. To manage entries individually, omit this attribute and use [mso_esg_subnet_selector](/docs/providers/mso/r/esg_subnet_selector.html) resources.
+    - **API**: `templates[].anps[].esgs[].ipSubnetSelectors[]`. Map keys correspond to `ip`.
+    - `description` (String) The selector description. Omit to preserve it or set to `""` to clear it.
 - `vrf` (Object) The VRF associated with the ESG. Required when creating or replacing the ESG. Omit this object on in-place updates to retain the current association.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF. Required and nonempty whenever the `vrf` object is configured.
@@ -180,6 +187,7 @@ import {
 - [mso_esg_annotation resource](/docs/providers/mso/r/esg_annotation.html)
 - [mso_esg_contract resource](/docs/providers/mso/r/esg_contract.html)
 - [mso_esg_intra_esg_contract resource](/docs/providers/mso/r/esg_intra_esg_contract.html)
+- [mso_esg_subnet_selector resource](/docs/providers/mso/r/esg_subnet_selector.html)
 - [mso_esg data source](/docs/providers/mso/d/esg.html)
 - [mso_schema_template_anp resource](/docs/providers/mso/r/schema_template_anp.html)
 - [mso_schema_template_vrf resource](/docs/providers/mso/r/schema_template_vrf.html)

@@ -92,6 +92,9 @@ None.
         - `schema_id` (String) The ID of the schema defining the target.
         - `template_name` (String) The name of the template defining the target.
     - `description` (String) The description of the selector.
+- `subnet_selectors` (Map of Object) The subnet selectors keyed by IP address or CIDR.
+    - **API**: `templates[].anps[].esgs[].ipSubnetSelectors[]`. Map keys correspond to `ip`.
+    - `description` (String) The description of the subnet selector.
 - `vrf` (Object) The VRF associated with the ESG.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF.
@@ -112,6 +115,7 @@ None.
 - [mso_esg_epg_selector data source](/docs/providers/mso/d/esg_epg_selector.html)
 
 - [mso_esg_external_epg_selector data source](/docs/providers/mso/d/esg_external_epg_selector.html)
+- [mso_esg_subnet_selector data source](/docs/providers/mso/d/esg_subnet_selector.html)
 
 ### External Documentation
 

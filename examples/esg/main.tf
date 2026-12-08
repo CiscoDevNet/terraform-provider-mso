@@ -160,6 +160,10 @@ resource "mso_esg" "example" {
     description = "Example external EPG selector"
   }]
 
+  subnet_selectors = {
+    "192.0.2.0/24" = { description = "Application network" }
+  }
+
   vrf = {
     name = mso_schema_template_vrf.example.name
   }

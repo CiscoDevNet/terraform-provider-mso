@@ -1259,3 +1259,103 @@ data "mso_esg" "parent" {
 }
 `, testAccMSOESGEPGSelectorParentConfig(name, siteName, fixture, inline))
 }
+
+func TestAccMSOESGSubnetSelectorsInline(t *testing.T) {
+	testAccESGSubnetSelectorsInline(t, models.ESGSubnetSelectorInternal, "subnet_selectors")
+}
+
+func testAccESGSubnetSelectorsInline(t *testing.T, kind models.ESGSubnetSelectorKind, attribute string) {
+	t.Helper()
+	name := testAccResourceName("terraform_esg_inline_subnet")
+	siteName := testAccSiteName()
+	sharedAttribute := ""
+	if kind == models.ESGSubnetSelectorExternal {
+		sharedAttribute = "shared = true"
+	}
+	initialEntries := fmt.Sprintf(`
+  %s = {
+    "192.0.2.0/26" = { description = "initial" }
+    "198.51.100.10" = { description = "sibling" }
+  }
+`, attribute)
+	updatedEntries := fmt.Sprintf(`
+  %s = {
+    "192.0.2.0/26" = {
+      description = "updated"
+      %s
+    }
+    "198.51.100.11" = {}
+  }
+`, attribute, sharedAttribute)
+	parentRead := `
+data "mso_esg" "observed" {
+  schema_id     = mso_esg.test.schema_id
+  template_name = mso_esg.test.template_name
+  anp_name      = mso_esg.test.anp_name
+  name          = mso_esg.test.name
+  depends_on    = [mso_esg.test]
+}
+`
+	initial := testAccESGSubnetSelectorParentConfig(name, siteName, "initial", initialEntries) + parentRead
+	updated := testAccESGSubnetSelectorParentConfig(name, siteName, "updated", updatedEntries) + parentRead
+	omitted := testAccESGSubnetSelectorParentConfig(name, siteName, "omitted", "") + parentRead
+	cleared := testAccESGSubnetSelectorParentConfig(name, siteName, "cleared", fmt.Sprintf("  %s = {}", attribute)) + parentRead
+	initialState := map[string]string{"192.0.2.0/26": "initial", "198.51.100.10": "sibling"}
+	updatedState := map[string]string{"192.0.2.0/26": "updated", "198.51.100.11": ""}
+	updateChecks := []resource.TestCheckFunc{
+		resource.TestCheckResourceAttr("data.mso_esg.observed", attribute+".%", "2"),
+		testAccCheckESGSubnetSelectors(kind, "mso_esg.test", updatedState),
+	}
+	if kind == models.ESGSubnetSelectorExternal {
+		updateChecks = append(updateChecks,
+			resource.TestCheckResourceAttr("data.mso_esg.observed", attribute+".192.0.2.0/26.shared", "true"))
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create an ESG with two inline entries in", attribute) },
+				Config:    initial,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", attribute+".%", "2"),
+					resource.TestCheckResourceAttr("data.mso_esg.observed", attribute+".%", "2"),
+					testAccCheckESGSubnetSelectors(kind, "mso_esg.test", initialState),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Plan no changes for the inline entries in", attribute) },
+				Config:    initial,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Update inline entries in", attribute, "and read them through the parent data source")
+				},
+				Config: updated,
+				Check:  resource.ComposeAggregateTestCheckFunc(updateChecks...),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Omit", attribute, "and preserve the existing inline entries")
+				},
+				Config: omitted,
+				Check:  testAccCheckESGSubnetSelectors(kind, "mso_esg.test", updatedState),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Clear", attribute, "with an explicit empty map") },
+				Config:    cleared,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", attribute+".%", "0"),
+					resource.TestCheckResourceAttr("data.mso_esg.observed", attribute+".%", "0"),
+					testAccCheckESGSubnetSelectors(kind, "mso_esg.test", map[string]string{}),
+				),
+			},
+		},
+	})
+}

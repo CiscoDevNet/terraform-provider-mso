@@ -37,6 +37,7 @@ type ESGModel struct {
 	IntraESGContracts    types.Set    `tfsdk:"intra_esg_contracts"`
 	EPGSelectors         types.Set    `tfsdk:"epg_selectors"`
 	ExternalEPGSelectors types.Set    `tfsdk:"external_epg_selectors"`
+	SubnetSelectors      types.Map    `tfsdk:"subnet_selectors"`
 	VRF                  types.Object `tfsdk:"vrf"`
 	DeploymentImmediacy  types.String `tfsdk:"deployment_immediacy"`
 }
@@ -229,6 +230,7 @@ func ESGResourceSchema() schema.Schema {
 			"intra_esg_contracts":    esgContractCollectionResourceAttribute(ESGIntraESGContract),
 			"epg_selectors":          ESGEPGSelector.inlineResourceAttribute(),
 			"external_epg_selectors": ESGExternalEPGSelector.inlineResourceAttribute(),
+			"subnet_selectors":       esgSubnetSelectorsResourceAttribute(ESGSubnetSelectorInternal),
 			"vrf":                    esgVRFResourceSchema(),
 			"deployment_immediacy": schema.StringAttribute{
 				Optional: true,
@@ -294,6 +296,7 @@ func ESGDataSourceSchema() datasourceschema.Schema {
 			"intra_esg_contracts":    esgContractCollectionDataSourceAttribute(ESGIntraESGContract),
 			"epg_selectors":          ESGEPGSelector.inlineDataSourceAttribute(),
 			"external_epg_selectors": ESGExternalEPGSelector.inlineDataSourceAttribute(),
+			"subnet_selectors":       esgSubnetSelectorsDataSourceAttribute(ESGSubnetSelectorInternal),
 			"vrf":                    esgVRFDataSourceSchema(),
 			"deployment_immediacy": datasourceschema.StringAttribute{
 				Computed:            true,
@@ -365,6 +368,10 @@ func (data *ESGModel) SetFromNDOObject(
 	if err := data.setEPGSelectorsFromNDO(object); err != nil {
 		return fmt.Errorf("decoding ESG EPG selectors: %w", err)
 	}
+	data.SubnetSelectors, err = esgSubnetSelectorsTerraformValue(ESGSubnetSelectorInternal, object)
+	if err != nil {
+		return fmt.Errorf("decoding ESG subnet selectors: %w", err)
+	}
 	deploymentImmediacy, deploymentImmediacyExists, err := ndoapi.StringField(object, "deploymentImmediacy", ndoapi.OptionalField)
 	if err != nil {
 		return err
@@ -429,6 +436,9 @@ func (data ESGModel) ToPayload(ctx context.Context, configuration ESGModel, diag
 		payload[kind.Collection()] = items
 		return nil
 	})
+	if entries := esgSubnetSelectorsFromTerraform(data.SubnetSelectors, configuration.SubnetSelectors, "subnet_selectors", diagnostics); entries != nil {
+		payload[ESGSubnetSelectorInternal.Collection()] = esgSubnetSelectorsPayload(ESGSubnetSelectorInternal, entries)
+	}
 	return payload
 }
 
@@ -459,6 +469,11 @@ func BuildESGPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject
 		return kind.addInlineOperations(operations, resolved, entries)
 	})
 	if diagnostics.HasError() {
+		return operations
+	}
+	subnets := esgSubnetSelectorsFromTerraform(plan.SubnetSelectors, configuration.SubnetSelectors, "subnet_selectors", diagnostics)
+	if err := patchESGSubnetSelectors(ESGSubnetSelectorInternal, subnets, resolved, operations); err != nil {
+		diagnostics.AddError("Failed to Update ESG Subnet Selectors", err.Error())
 		return operations
 	}
 	if !configuration.VRF.IsNull() {
