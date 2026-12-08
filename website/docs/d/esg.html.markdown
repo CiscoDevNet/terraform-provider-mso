@@ -66,6 +66,12 @@ None.
     - **API**: `templates[].anps[].esgs[].preferredGroup`.
 - `annotations` (Map of String) The ESG annotations keyed by annotation key.
     - **API**: `templates[].anps[].esgs[].tagAnnotations[]`, using `tagKey` and `tagValue`.
+- `contracts` (Set of Object) The contract relationships on the ESG.
+    - **API**: `templates[].anps[].esgs[].contractRelationships[]`.
+    - `name` (String) The name of the contract.
+    - `schema_id` (String) The ID of the schema containing the contract.
+    - `template_name` (String) The name of the template containing the contract.
+    - `type` (String) The role of the ESG in the relationship.
 - `vrf` (Object) The VRF associated with the ESG.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF.
@@ -80,6 +86,7 @@ None.
 
 - [mso_esg resource](/docs/providers/mso/r/esg.html)
 - [mso_esg_annotation data source](/docs/providers/mso/d/esg_annotation.html)
+- [mso_esg_contract data source](/docs/providers/mso/d/esg_contract.html)
 
 ### External Documentation
 

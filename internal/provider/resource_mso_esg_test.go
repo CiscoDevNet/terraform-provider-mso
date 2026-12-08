@@ -961,3 +961,132 @@ resource "mso_esg" "test" {
 }
 `, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_esg")
 }
+
+func TestAccMSOESGContractInline(t *testing.T) {
+	name := testAccResourceName("terraform_esg_inline_contract")
+	siteName := testAccSiteName()
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create an ESG with inline consumer and provider contracts") },
+				Config:    testAccMSOESGInlineContractCreateConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "contracts.#", "2"),
+					resource.TestCheckTypeSetElemNestedAttrs("mso_esg.test", "contracts.*", map[string]string{
+						"name": name + "_contract_first", "type": "consumer",
+					}),
+					resource.TestCheckTypeSetElemNestedAttrs("data.mso_esg.inline_contracts", "contracts.*", map[string]string{
+						"name": name + "_contract_first", "type": "provider",
+					}),
+					testAccCheckESGContractCount("mso_esg.test", models.ESGContractRelationship, 2),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Update the inline collection on the existing ESG") },
+				Config:    testAccMSOESGInlineContractUpdateConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("mso_esg.test", plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckTypeSetElemNestedAttrs("data.mso_esg.inline_contracts", "contracts.*", map[string]string{
+						"name": name + "_contract_second", "type": "provider",
+					}),
+					testAccCheckESGContractCount("mso_esg.test", models.ESGContractRelationship, 1),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Preserve the contract collection when omitted during a parent update") },
+				Config:    testAccMSOESGInlineContractOmittedConfig(name, siteName),
+				Check:     testAccCheckESGContractCount("mso_esg.test", models.ESGContractRelationship, 1),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Clear a configured empty contract collection") },
+				Config:    testAccMSOESGInlineContractClearConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "contracts.#", "0"),
+					resource.TestCheckResourceAttr("data.mso_esg.inline_contracts", "contracts.#", "0"),
+					testAccCheckESGContractCount("mso_esg.test", models.ESGContractRelationship, 0),
+				),
+			},
+		},
+	})
+}
+
+func testAccMSOESGCheckContractParentConfig(name, siteName, description, relationships string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  description   = %q
+  intra_esg     = "enforced"
+  vrf = {
+    name = mso_schema_template_vrf.esg_test.name
+  }
+  %s
+  # The observed contracts must outlive the ESG when configuration omits them.
+  depends_on = [mso_schema_template_contract.first, mso_schema_template_contract.second]
+}
+
+data "mso_esg" "inline_contracts" {
+  schema_id     = mso_esg.test.schema_id
+  template_name = mso_esg.test.template_name
+  anp_name      = mso_esg.test.anp_name
+  name          = mso_esg.test.name
+  depends_on    = [mso_esg.test]
+}
+`, testAccMSOESGContractPrerequisitesConfig(name, siteName), name+"_esg", description, relationships)
+}
+
+func testAccMSOESGInlineContractCreateConfig(name, siteName string) string {
+	return testAccMSOESGCheckContractParentConfig(name, siteName, "Initial ESG contract configuration", `contracts = [
+    { name = mso_schema_template_contract.first.contract_name, type = "consumer" },
+    { name = mso_schema_template_contract.first.contract_name, type = "provider" },
+  ]`)
+}
+
+func testAccMSOESGInlineContractUpdateConfig(name, siteName string) string {
+	return testAccMSOESGCheckContractParentConfig(name, siteName, "Initial ESG contract configuration", `contracts = [
+    { name = mso_schema_template_contract.second.contract_name, type = "provider" },
+  ]`)
+}
+
+func testAccMSOESGInlineContractOmittedConfig(name, siteName string) string {
+	return testAccMSOESGCheckContractParentConfig(name, siteName, "Preserve the remote contracts", "")
+}
+
+func testAccMSOESGInlineContractClearConfig(name, siteName string) string {
+	return testAccMSOESGCheckContractParentConfig(name, siteName, "Preserve the remote contracts", "contracts = []")
+}
+
+func testAccCheckESGContractCount(address string, kind models.ESGContractKind, want int) resource.TestCheckFunc {
+	return func(state *terraform.State) error {
+		resourceState, found := state.RootModule().Resources[address]
+		if !found {
+			return fmt.Errorf("resource %q not found in Terraform state", address)
+		}
+		attributes := resourceState.Primary.Attributes
+		document, err := ndoapi.GetSchema(testAccAPIClient(), attributes["schema_id"])
+		if err != nil {
+			return err
+		}
+		parent, err := document.FindRequired(models.ESGPath(attributes["template_name"], attributes["anp_name"], attributes["name"]))
+		if err != nil {
+			return err
+		}
+		contracts, _, err := ndoapi.ListField(parent.Object, string(kind), ndoapi.OptionalField)
+		if err != nil {
+			return err
+		}
+		if len(contracts) != want {
+			return fmt.Errorf("NDO %s count is %d, want %d", kind, len(contracts), want)
+		}
+		return nil
+	}
+}

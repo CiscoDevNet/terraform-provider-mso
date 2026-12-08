@@ -12,3 +12,8 @@ output "annotations" {
   description = "All ESG annotations read from the ESG."
   value       = data.mso_esg.example.annotations
 }
+
+output "contracts" {
+  description = "The contract relationships read from the ESG."
+  value       = data.mso_esg.example.contracts
+}

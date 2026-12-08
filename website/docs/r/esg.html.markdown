@@ -44,6 +44,11 @@ resource "mso_esg" "example" {
     purpose = "application-security"
   }
 
+  contracts = [{
+    name = mso_schema_template_contract.esg_contract.contract_name
+    type = "consumer"
+  }]
+
   vrf = {
     name = mso_schema_template_vrf.example.name
   }
@@ -85,6 +90,12 @@ See the [full ESG example](https://github.com/CiscoDevNet/terraform-provider-mso
 - `annotations` (Map of String) The ESG annotations, keyed by annotation key. When configured, this map defines all annotations on the ESG. During apply, Terraform removes existing annotations whose keys are absent from the map. Set to `{}` to remove all annotations. To manage annotations individually, omit this attribute and use [mso_esg_annotation](/docs/providers/mso/r/esg_annotation.html) resources.
     - **API**: `templates[].anps[].esgs[].tagAnnotations[]`, using `tagKey` and `tagValue`.
     - **Validation**: Keys and values must be nonempty, and values cannot be null. Different keys can have the same value.
+- `contracts` (Set of Object) The contract relationships on the ESG. When configured, this set manages the full collection. Set to `[]` to remove every relationship. Omit this attribute to leave the collection unmanaged or use [mso_esg_contract resources](/docs/providers/mso/r/esg_contract.html).
+    - **API**: `templates[].anps[].esgs[].contractRelationships[]`.
+    - `name` (String) The name of the referenced contract. Required.
+    - `schema_id` (String) The ID of the schema containing the contract. Defaults to the ESG's schema.
+    - `template_name` (String) The name of the template containing the contract. Defaults to the ESG's template.
+    - `type` (String) The relationship of the ESG to the contract. Required. Valid values are `consumer` and `provider`.
 - `vrf` (Object) The VRF associated with the ESG. Required when creating or replacing the ESG. Omit this object on in-place updates to retain the current association.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF. Required and nonempty whenever the `vrf` object is configured.
@@ -125,6 +136,7 @@ import {
 ### Related Terraform Objects
 
 - [mso_esg_annotation resource](/docs/providers/mso/r/esg_annotation.html)
+- [mso_esg_contract resource](/docs/providers/mso/r/esg_contract.html)
 - [mso_esg data source](/docs/providers/mso/d/esg.html)
 - [mso_schema_template_anp resource](/docs/providers/mso/r/schema_template_anp.html)
 - [mso_schema_template_vrf resource](/docs/providers/mso/r/schema_template_vrf.html)

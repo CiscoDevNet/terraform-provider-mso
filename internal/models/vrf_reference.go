@@ -11,6 +11,8 @@ import (
 	datasourceschema "github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
@@ -30,15 +32,21 @@ func vrfReferenceResourceAttributes() map[string]schema.Attribute {
 			MarkdownDescription: "Name of the VRF.",
 		},
 		"schema_id": schema.StringAttribute{
-			Optional:   true,
-			Computed:   true,
+			Optional: true,
+			Computed: true,
+			PlanModifiers: []planmodifier.String{
+				stringplanmodifier.UseNonNullStateForUnknown(),
+			},
 			Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 			MarkdownDescription: "UUID of the schema defining the VRF. Defaults to the ESG's schema on create. " +
 				"Omit to retain the current VRF schema on update.",
 		},
 		"template_name": schema.StringAttribute{
-			Optional:   true,
-			Computed:   true,
+			Optional: true,
+			Computed: true,
+			PlanModifiers: []planmodifier.String{
+				stringplanmodifier.UseNonNullStateForUnknown(),
+			},
 			Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 			MarkdownDescription: "Name of the template defining the VRF. Defaults to the ESG's template on create. " +
 				"Omit to retain the current VRF template on update.",

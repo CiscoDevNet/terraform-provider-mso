@@ -58,6 +58,29 @@ resource "mso_schema_template_anp" "example" {
   depends_on   = [mso_schema_template_vrf.example]
 }
 
+resource "mso_schema_template_filter_entry" "esg_contract" {
+  schema_id          = mso_schema.example.id
+  template_name      = mso_schema_site.example.template_name
+  name               = "example_esg_filter"
+  display_name       = "example_esg_filter"
+  entry_name         = "allow"
+  entry_display_name = "allow"
+}
+
+resource "mso_schema_template_contract" "esg_contract" {
+  schema_id     = mso_schema_template_filter_entry.esg_contract.schema_id
+  template_name = mso_schema_template_filter_entry.esg_contract.template_name
+  contract_name = "example_esg_contract"
+  display_name  = "example_esg_contract"
+  filter_type   = "bothWay"
+  scope         = "context"
+  filter_relationship {
+    filter_name = mso_schema_template_filter_entry.esg_contract.name
+    filter_type = "bothWay"
+    action      = "permit"
+  }
+}
+
 resource "mso_esg" "example" {
   schema_id            = mso_schema.example.id
   template_name        = mso_schema_site.example.template_name
@@ -74,6 +97,11 @@ resource "mso_esg" "example" {
     owner   = "platform-team"
     purpose = "application-security"
   }
+
+  contracts = [{
+    name = mso_schema_template_contract.esg_contract.contract_name
+    type = "consumer"
+  }]
 
   vrf = {
     name = mso_schema_template_vrf.example.name

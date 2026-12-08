@@ -33,6 +33,7 @@ type ESGModel struct {
 	Shutdown            types.Bool   `tfsdk:"shutdown"`
 	PreferredGroup      types.Bool   `tfsdk:"preferred_group"`
 	Annotations         types.Map    `tfsdk:"annotations"`
+	Contracts           types.Set    `tfsdk:"contracts"`
 	VRF                 types.Object `tfsdk:"vrf"`
 	DeploymentImmediacy types.String `tfsdk:"deployment_immediacy"`
 }
@@ -221,6 +222,7 @@ func ESGResourceSchema() schema.Schema {
 				MarkdownDescription: "Whether the ESG is included in the preferred group.",
 			},
 			"annotations": annotationsResourceAttribute(),
+			"contracts":   esgContractCollectionResourceAttribute(ESGContractRelationship),
 			"vrf":         esgVRFResourceSchema(),
 			"deployment_immediacy": schema.StringAttribute{
 				Optional: true,
@@ -282,6 +284,7 @@ func ESGDataSourceSchema() datasourceschema.Schema {
 				MarkdownDescription: "Whether the ESG is included in the preferred group.",
 			},
 			"annotations": annotationsDataSourceAttribute(),
+			"contracts":   esgContractCollectionDataSourceAttribute(ESGContractRelationship),
 			"vrf":         esgVRFDataSourceSchema(),
 			"deployment_immediacy": datasourceschema.StringAttribute{
 				Computed:            true,
@@ -342,6 +345,10 @@ func (data *ESGModel) SetFromNDOObject(
 	if annotationDiagnostics.HasError() {
 		return fmt.Errorf("building ESG annotation state: %s", annotationDiagnostics.Errors()[0].Detail())
 	}
+	data.Contracts, err = readESGContractCollection(object, ESGContractRelationship)
+	if err != nil {
+		return err
+	}
 	deploymentImmediacy, deploymentImmediacyExists, err := ndoapi.StringField(object, "deploymentImmediacy", ndoapi.OptionalField)
 	if err != nil {
 		return err
@@ -394,6 +401,7 @@ func (data ESGModel) ToPayload(ctx context.Context, configuration ESGModel, diag
 			payload["tagAnnotations"] = annotations.ToPayload()
 		}
 	}
+	data.addContractCollectionToPayload(configuration.Contracts, data.Contracts, ESGContractRelationship, "contracts", payload, diagnostics)
 	return payload
 }
 
@@ -410,6 +418,12 @@ func BuildESGPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject
 			diagnostics.AddError("Failed to Update ESG Annotations", err.Error())
 			return operations
 		}
+	}
+	plan.addContractCollectionPatches(
+		configuration.Contracts, plan.Contracts, ESGContractRelationship, "contracts", operations, resolved, diagnostics,
+	)
+	if diagnostics.HasError() {
+		return operations
 	}
 	if !configuration.VRF.IsNull() {
 		currentVRF, err := vrfReferenceFromNDO(resolved.Object)
