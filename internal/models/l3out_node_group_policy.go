@@ -222,7 +222,6 @@ func L3OutNodeGroupPolicyResourceSchema() schema.Schema {
 		attribute := schema.StringAttribute{
 			Required:      true,
 			PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
-			Validators:    []validator.String{stringvalidator.LengthAtLeast(1)},
 		}
 		switch name {
 		case "template_id":
@@ -230,6 +229,7 @@ func L3OutNodeGroupPolicyResourceSchema() schema.Schema {
 		case "l3out_uuid":
 			attribute.MarkdownDescription = "UUID of the parent L3Out."
 		case "name":
+			attribute.Validators = []validator.String{stringvalidator.LengthAtLeast(1)}
 			attribute.MarkdownDescription = "Name of the node group policy within its L3Out."
 		}
 		attributes[name] = attribute
@@ -282,11 +282,14 @@ func L3OutNodeGroupPolicyDataSourceSchema() datasourceschema.Schema {
 		"l3out_uuid":  "UUID of the parent L3Out.",
 		"name":        "Name of the node group policy.",
 	} {
-		attributes[name] = datasourceschema.StringAttribute{
+		attribute := datasourceschema.StringAttribute{
 			Required:            true,
-			Validators:          []validator.String{stringvalidator.LengthAtLeast(1)},
 			MarkdownDescription: description,
 		}
+		if name == "name" {
+			attribute.Validators = []validator.String{stringvalidator.LengthAtLeast(1)}
+		}
+		attributes[name] = attribute
 	}
 	return datasourceschema.Schema{
 		MarkdownDescription: "Reads one node group policy on an L3Out.",
