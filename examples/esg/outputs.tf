@@ -27,3 +27,8 @@ output "epg_selectors" {
   description = "All EPG selectors read from the ESG."
   value       = data.mso_esg.example.epg_selectors
 }
+
+output "external_epg_selectors" {
+  description = "All external EPG selectors read from the ESG."
+  value       = data.mso_esg.example.external_epg_selectors
+}

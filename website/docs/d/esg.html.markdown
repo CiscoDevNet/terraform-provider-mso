@@ -85,6 +85,13 @@ None.
         - `template_name` (String) The name of the template defining the target.
         - `anp_name` (String) The name of the ANP defining the target.
     - `description` (String) The description of the selector.
+- `external_epg_selectors` (Set of Object) The external EPG selectors on the ESG.
+    - **API**: `templates[].anps[].esgs[].extEpgSelectors[]`.
+    - `external_epg` (Object) The target reference.
+        - `name` (String) The name of the target external EPG.
+        - `schema_id` (String) The ID of the schema defining the target.
+        - `template_name` (String) The name of the template defining the target.
+    - `description` (String) The description of the selector.
 - `vrf` (Object) The VRF associated with the ESG.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF.
@@ -104,6 +111,7 @@ None.
 
 - [mso_esg_epg_selector data source](/docs/providers/mso/d/esg_epg_selector.html)
 
+- [mso_esg_external_epg_selector data source](/docs/providers/mso/d/esg_external_epg_selector.html)
 
 ### External Documentation
 

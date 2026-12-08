@@ -12,6 +12,10 @@ func TestAccMSOESGEPGSelectorDataSource(t *testing.T) {
 	testAccMSOESGEPGSelectorDataSource(t, esgEPGSelectorFixture)
 }
 
+func TestAccMSOESGExternalEPGSelectorDataSource(t *testing.T) {
+	testAccMSOESGEPGSelectorDataSource(t, esgExternalEPGSelectorFixture)
+}
+
 func testAccMSOESGEPGSelectorDataSource(t *testing.T, fixture esgEPGSelectorAcceptanceFixture) {
 	t.Helper()
 	name := testAccResourceName("terraform_esg_epg_selector_lookup")

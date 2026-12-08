@@ -22,8 +22,13 @@ func NewESGEPGSelectorDataSource() datasource.DataSource {
 	return &esgEPGSelectorDataSource{kind: models.ESGEPGSelector}
 }
 
+func NewESGExternalEPGSelectorDataSource() datasource.DataSource {
+	return &esgEPGSelectorDataSource{kind: models.ESGExternalEPGSelector}
+}
+
 func init() {
 	registerDataSource("mso_esg_epg_selector", NewESGEPGSelectorDataSource)
+	registerDataSource("mso_esg_external_epg_selector", NewESGExternalEPGSelectorDataSource)
 }
 
 func (d *esgEPGSelectorDataSource) Metadata(_ context.Context, request datasource.MetadataRequest, response *datasource.MetadataResponse) {

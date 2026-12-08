@@ -100,7 +100,23 @@ resource "mso_schema_template_anp_epg" "app" {
   vrf_name      = mso_schema_template_vrf.example.name
 }
 
+resource "mso_schema_template_l3out" "external" {
+  schema_id     = mso_schema.example.id
+  template_name = mso_schema_site.example.template_name
+  l3out_name    = "example_esg_l3out"
+  display_name  = "Example ESG L3Out"
+  vrf_name      = mso_schema_template_vrf.example.name
+}
 
+resource "mso_schema_template_external_epg" "external" {
+  schema_id         = mso_schema.example.id
+  template_name     = mso_schema_site.example.template_name
+  external_epg_name = "example_esg_external"
+  display_name      = "Example ESG external EPG"
+  external_epg_type = "on-premise"
+  vrf_name          = mso_schema_template_vrf.example.name
+  l3out_name        = mso_schema_template_l3out.external.l3out_name
+}
 
 resource "mso_esg" "example" {
   schema_id            = mso_schema.example.id
@@ -112,7 +128,7 @@ resource "mso_esg" "example" {
   intra_esg            = "enforced"
   shutdown             = false
   preferred_group      = false
-  deployment_immediacy = "lazy"
+  deployment_immediacy = "immediate"
 
   annotations = {
     owner   = "platform-team"
@@ -136,6 +152,13 @@ resource "mso_esg" "example" {
     description = "Example EPG selector"
   }]
 
+
+  external_epg_selectors = [{
+    external_epg = {
+      name = mso_schema_template_external_epg.external.external_epg_name
+    }
+    description = "Example external EPG selector"
+  }]
 
   vrf = {
     name = mso_schema_template_vrf.example.name

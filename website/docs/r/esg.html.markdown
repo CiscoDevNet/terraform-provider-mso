@@ -37,7 +37,7 @@ resource "mso_esg" "example" {
   intra_esg            = "enforced"
   shutdown             = false
   preferred_group      = false
-  deployment_immediacy = "lazy"
+  deployment_immediacy = "immediate"
 
   annotations = {
     owner   = "platform-team"
@@ -61,6 +61,13 @@ resource "mso_esg" "example" {
     description = "Example EPG selector"
   }]
 
+
+  external_epg_selectors = [{
+    external_epg = {
+      name = mso_schema_template_external_epg.external.external_epg_name
+    }
+    description = "Example external EPG selector"
+  }]
 
   vrf = {
     name = mso_schema_template_vrf.example.name
@@ -123,6 +130,14 @@ See the [full ESG example](https://github.com/CiscoDevNet/terraform-provider-mso
         - `anp_name` (String) The name of the ANP defining the target.
     - `description` (String) The description of the selector.
     - Omitted reference scope defaults to the ESG scope. See the [standalone schema](/docs/providers/mso/r/esg_epg_selector.html) for the target fields.
+- `external_epg_selectors` (Set of Object) The external EPG selectors on the ESG. Omit to preserve the collection, configure to manage all its entries, or set to `[]` to remove them. Omit this attribute when using [mso_esg_external_epg_selector](/docs/providers/mso/r/esg_external_epg_selector.html) for entries in this collection.
+    - **API**: `templates[].anps[].esgs[].extEpgSelectors[]`.
+    - `external_epg` (Object) The target reference.
+        - `name` (String) The name of the target external EPG.
+        - `schema_id` (String) The ID of the schema defining the target.
+        - `template_name` (String) The name of the template defining the target.
+    - `description` (String) The description of the selector.
+    - Omitted reference scope defaults to the ESG scope. See the [standalone schema](/docs/providers/mso/r/esg_external_epg_selector.html) for the target fields.
 - `vrf` (Object) The VRF associated with the ESG. Required when creating or replacing the ESG. Omit this object on in-place updates to retain the current association.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF. Required and nonempty whenever the `vrf` object is configured.
@@ -171,6 +186,7 @@ import {
 
 - [mso_esg_epg_selector resource](/docs/providers/mso/r/esg_epg_selector.html)
 
+- [mso_esg_external_epg_selector resource](/docs/providers/mso/r/esg_external_epg_selector.html)
 
 ### External Documentation
 

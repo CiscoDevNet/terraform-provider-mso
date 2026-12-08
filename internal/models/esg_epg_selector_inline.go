@@ -156,7 +156,12 @@ func (data *ESGModel) setEPGSelectorsFromNDO(object map[string]any) error {
 	if err != nil {
 		return err
 	}
+	external, err := ESGExternalEPGSelector.inlineState(object)
+	if err != nil {
+		return err
+	}
 	data.EPGSelectors = epg
+	data.ExternalEPGSelectors = external
 	return nil
 }
 
@@ -167,6 +172,7 @@ func (data ESGModel) forEachConfiguredEPGSelectorCollection(configuration ESGMod
 		planned    types.Set
 	}{
 		{ESGEPGSelector, configuration.EPGSelectors, data.EPGSelectors},
+		{ESGExternalEPGSelector, configuration.ExternalEPGSelectors, data.ExternalEPGSelectors},
 	}
 	for _, collection := range collections {
 		if collection.configured.IsNull() {

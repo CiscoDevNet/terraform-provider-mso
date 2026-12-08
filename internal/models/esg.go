@@ -22,22 +22,23 @@ import (
 
 // ESGModel is the aggregate ESG Terraform model.
 type ESGModel struct {
-	ID                  types.String `tfsdk:"id"`
-	SchemaID            types.String `tfsdk:"schema_id"`
-	TemplateName        types.String `tfsdk:"template_name"`
-	ANPName             types.String `tfsdk:"anp_name"`
-	Name                types.String `tfsdk:"name"`
-	DisplayName         types.String `tfsdk:"display_name"`
-	Description         types.String `tfsdk:"description"`
-	IntraESG            types.String `tfsdk:"intra_esg"`
-	Shutdown            types.Bool   `tfsdk:"shutdown"`
-	PreferredGroup      types.Bool   `tfsdk:"preferred_group"`
-	Annotations         types.Map    `tfsdk:"annotations"`
-	Contracts           types.Set    `tfsdk:"contracts"`
-	IntraESGContracts   types.Set    `tfsdk:"intra_esg_contracts"`
-	EPGSelectors        types.Set    `tfsdk:"epg_selectors"`
-	VRF                 types.Object `tfsdk:"vrf"`
-	DeploymentImmediacy types.String `tfsdk:"deployment_immediacy"`
+	ID                   types.String `tfsdk:"id"`
+	SchemaID             types.String `tfsdk:"schema_id"`
+	TemplateName         types.String `tfsdk:"template_name"`
+	ANPName              types.String `tfsdk:"anp_name"`
+	Name                 types.String `tfsdk:"name"`
+	DisplayName          types.String `tfsdk:"display_name"`
+	Description          types.String `tfsdk:"description"`
+	IntraESG             types.String `tfsdk:"intra_esg"`
+	Shutdown             types.Bool   `tfsdk:"shutdown"`
+	PreferredGroup       types.Bool   `tfsdk:"preferred_group"`
+	Annotations          types.Map    `tfsdk:"annotations"`
+	Contracts            types.Set    `tfsdk:"contracts"`
+	IntraESGContracts    types.Set    `tfsdk:"intra_esg_contracts"`
+	EPGSelectors         types.Set    `tfsdk:"epg_selectors"`
+	ExternalEPGSelectors types.Set    `tfsdk:"external_epg_selectors"`
+	VRF                  types.Object `tfsdk:"vrf"`
+	DeploymentImmediacy  types.String `tfsdk:"deployment_immediacy"`
 }
 
 // ESGIdentityModel identifies an ESG by name within a schema, template, and ANP.
@@ -223,11 +224,12 @@ func ESGResourceSchema() schema.Schema {
 				},
 				MarkdownDescription: "Whether the ESG is included in the preferred group.",
 			},
-			"annotations":         annotationsResourceAttribute(),
-			"contracts":           esgContractCollectionResourceAttribute(ESGContractRelationship),
-			"intra_esg_contracts": esgContractCollectionResourceAttribute(ESGIntraESGContract),
-			"epg_selectors":       ESGEPGSelector.inlineResourceAttribute(),
-			"vrf":                 esgVRFResourceSchema(),
+			"annotations":            annotationsResourceAttribute(),
+			"contracts":              esgContractCollectionResourceAttribute(ESGContractRelationship),
+			"intra_esg_contracts":    esgContractCollectionResourceAttribute(ESGIntraESGContract),
+			"epg_selectors":          ESGEPGSelector.inlineResourceAttribute(),
+			"external_epg_selectors": ESGExternalEPGSelector.inlineResourceAttribute(),
+			"vrf":                    esgVRFResourceSchema(),
 			"deployment_immediacy": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
@@ -287,11 +289,12 @@ func ESGDataSourceSchema() datasourceschema.Schema {
 				Computed:            true,
 				MarkdownDescription: "Whether the ESG is included in the preferred group.",
 			},
-			"annotations":         annotationsDataSourceAttribute(),
-			"contracts":           esgContractCollectionDataSourceAttribute(ESGContractRelationship),
-			"intra_esg_contracts": esgContractCollectionDataSourceAttribute(ESGIntraESGContract),
-			"epg_selectors":       ESGEPGSelector.inlineDataSourceAttribute(),
-			"vrf":                 esgVRFDataSourceSchema(),
+			"annotations":            annotationsDataSourceAttribute(),
+			"contracts":              esgContractCollectionDataSourceAttribute(ESGContractRelationship),
+			"intra_esg_contracts":    esgContractCollectionDataSourceAttribute(ESGIntraESGContract),
+			"epg_selectors":          ESGEPGSelector.inlineDataSourceAttribute(),
+			"external_epg_selectors": ESGExternalEPGSelector.inlineDataSourceAttribute(),
+			"vrf":                    esgVRFDataSourceSchema(),
 			"deployment_immediacy": datasourceschema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Deployment immediacy of the ESG.",

@@ -1172,6 +1172,10 @@ func TestAccMSOESGEPGSelectorsInline(t *testing.T) {
 	testAccMSOESGEPGSelectorsInline(t, esgEPGSelectorFixture)
 }
 
+func TestAccMSOESGExternalEPGSelectorsInline(t *testing.T) {
+	testAccMSOESGEPGSelectorsInline(t, esgExternalEPGSelectorFixture)
+}
+
 func testAccMSOESGEPGSelectorsInline(t *testing.T, fixture esgEPGSelectorAcceptanceFixture) {
 	t.Helper()
 	name := testAccResourceName("terraform_esg_epg_selector_inline")
