@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 )
 
 func TestAccMSOESGContractResource(t *testing.T) {
@@ -77,6 +78,233 @@ func TestAccMSOESGContractResource(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestAccMSOESGContractsCrossSchema(t *testing.T) {
+	name := testAccResourceName("terraform_esg_contract_remote")
+	siteName := testAccSiteName()
+	const (
+		relationship       = "mso_esg_contract.remote"
+		intraContract      = "mso_esg_intra_esg_contract.remote"
+		relationshipTarget = "mso_schema_template_contract.remote_relationship"
+		intraTarget        = "mso_schema_template_contract.remote_intra"
+		replacementTarget  = "mso_schema_template_contract.replacement_intra"
+	)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Manage and read ESG contracts from another schema in the same tenant")
+				},
+				Config: testAccMSOESGContractsCrossSchemaConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCheckESGContractScope(relationship, relationshipTarget),
+					testAccCheckESGContractScope(intraContract, intraTarget),
+					testAccCheckESGContractScope("data."+relationship, relationshipTarget),
+					testAccCheckESGContractScope("data."+intraContract, intraTarget),
+					resource.TestCheckResourceAttr(relationship, "contract.type", "consumer"),
+					resource.TestCheckResourceAttr("data."+relationship, "contract.type", "consumer"),
+					resource.TestCheckResourceAttrPair("data."+relationship, "id", relationship, "id"),
+					resource.TestCheckResourceAttrPair("data."+intraContract, "id", intraContract, "id"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Replace ESG contract associations when the new references are computed during apply")
+				},
+				Config: testAccMSOESGContractsComputedReferencesConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectUnknownValue(relationship, tfjsonpath.New("contract")),
+						plancheck.ExpectUnknownValue(intraContract, tfjsonpath.New("contract")),
+						plancheck.ExpectResourceAction(relationship, plancheck.ResourceActionDestroyBeforeCreate),
+						plancheck.ExpectResourceAction(intraContract, plancheck.ResourceActionDestroyBeforeCreate),
+					},
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCheckESGContractScope(relationship, relationshipTarget),
+					testAccCheckESGContractScope(intraContract, replacementTarget),
+					testAccCheckESGContractScope("data."+relationship, relationshipTarget),
+					testAccCheckESGContractScope("data."+intraContract, replacementTarget),
+					resource.TestCheckResourceAttr(relationship, "contract.type", "provider"),
+					resource.TestCheckResourceAttr("data."+relationship, "contract.type", "provider"),
+					resource.TestCheckResourceAttrPair("data."+relationship, "id", relationship, "id"),
+					resource.TestCheckResourceAttrPair("data."+intraContract, "id", intraContract, "id"),
+				),
+			},
+		},
+	})
+}
+
+func testAccCheckESGContractScope(address, target string) resource.TestCheckFunc {
+	return resource.ComposeAggregateTestCheckFunc(
+		resource.TestCheckResourceAttrPair(address, "schema_id", "mso_esg.test", "schema_id"),
+		resource.TestCheckResourceAttrPair(address, "template_name", "mso_esg.test", "template_name"),
+		resource.TestCheckResourceAttrPair(address, "contract.name", target, "contract_name"),
+		resource.TestCheckResourceAttrPair(address, "contract.schema_id", target, "schema_id"),
+		resource.TestCheckResourceAttrPair(address, "contract.template_name", target, "template_name"),
+	)
+}
+
+func testAccMSOESGContractsCrossSchemaConfig(name, siteName string) string {
+	return testAccMSOESGContractsWithReferencesConfig(name, siteName,
+		`{
+    name          = mso_schema_template_contract.remote_relationship.contract_name
+    schema_id     = mso_schema_template_contract.remote_relationship.schema_id
+    template_name = mso_schema_template_contract.remote_relationship.template_name
+    type          = "consumer"
+  }`,
+		`{
+    name          = mso_schema_template_contract.remote_intra.contract_name
+    schema_id     = mso_schema_template_contract.remote_intra.schema_id
+    template_name = mso_schema_template_contract.remote_intra.template_name
+  }`,
+	)
+}
+
+func testAccMSOESGContractsComputedReferencesConfig(name, siteName string) string {
+	return testAccMSOESGContractsWithReferencesConfig(name, siteName,
+		"terraform_data.relationship_contract.output",
+		"terraform_data.intra_contract.output",
+	) + `
+resource "terraform_data" "relationship_contract" {
+  input = {
+    name          = mso_schema_template_contract.remote_relationship.contract_name
+    schema_id     = mso_schema_template_contract.remote_relationship.schema_id
+    template_name = mso_schema_template_contract.remote_relationship.template_name
+    type          = "provider"
+  }
+}
+
+resource "terraform_data" "intra_contract" {
+  input = {
+    name          = mso_schema_template_contract.replacement_intra.contract_name
+    schema_id     = mso_schema_template_contract.replacement_intra.schema_id
+    template_name = mso_schema_template_contract.replacement_intra.template_name
+  }
+}
+`
+}
+
+func testAccMSOESGContractsWithReferencesConfig(name, siteName, relationshipReference, intraReference string) string {
+	return fmt.Sprintf(`%s%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema.esg_test.id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %[3]q
+  intra_esg     = "enforced"
+
+  vrf = {
+    name = mso_schema_template_vrf.esg_test.name
+  }
+}
+
+resource "mso_schema_template_filter_entry" "remote" {
+  schema_id          = mso_schema_site.remote.schema_id
+  template_name      = mso_schema_site.remote.template_name
+  name               = %[4]q
+  display_name       = %[4]q
+  entry_name         = "allow"
+  entry_display_name = "allow"
+}
+
+resource "mso_schema_template_contract" "remote_relationship" {
+  schema_id     = mso_schema_template_filter_entry.remote.schema_id
+  template_name = mso_schema_template_filter_entry.remote.template_name
+  contract_name = "${mso_schema_template_filter_entry.remote.name}_relationship"
+  display_name  = "${mso_schema_template_filter_entry.remote.name}_relationship"
+  filter_type   = "bothWay"
+  scope         = "context"
+
+  filter_relationship {
+    filter_name = mso_schema_template_filter_entry.remote.name
+    filter_type = "bothWay"
+    action      = "permit"
+  }
+}
+
+resource "mso_schema_template_contract" "remote_intra" {
+  schema_id     = mso_schema_template_filter_entry.remote.schema_id
+  template_name = mso_schema_template_filter_entry.remote.template_name
+  contract_name = "${mso_schema_template_filter_entry.remote.name}_intra"
+  display_name  = "${mso_schema_template_filter_entry.remote.name}_intra"
+  filter_type   = "bothWay"
+  scope         = "context"
+
+  filter_relationship {
+    filter_name = mso_schema_template_filter_entry.remote.name
+    filter_type = "bothWay"
+    action      = "permit"
+  }
+}
+
+resource "mso_schema_template_contract" "replacement_intra" {
+  schema_id     = mso_schema_template_filter_entry.remote.schema_id
+  template_name = mso_schema_template_filter_entry.remote.template_name
+  contract_name = "${mso_schema_template_filter_entry.remote.name}_intra_alt"
+  display_name  = "${mso_schema_template_filter_entry.remote.name}_intra_alt"
+  filter_type   = "bothWay"
+  scope         = "context"
+
+  filter_relationship {
+    filter_name = mso_schema_template_filter_entry.remote.name
+    filter_type = "bothWay"
+    action      = "permit"
+  }
+}
+
+resource "mso_esg_contract" "remote" {
+  schema_id     = mso_esg.test.schema_id
+  template_name = mso_esg.test.template_name
+  anp_name      = mso_esg.test.anp_name
+  esg_name      = mso_esg.test.name
+
+  contract = %[5]s
+}
+
+resource "mso_esg_intra_esg_contract" "remote" {
+  schema_id     = mso_esg.test.schema_id
+  template_name = mso_esg.test.template_name
+  anp_name      = mso_esg.test.anp_name
+  esg_name      = mso_esg.test.name
+
+  contract = %[6]s
+}
+
+data "mso_esg_contract" "remote" {
+  schema_id     = mso_esg_contract.remote.schema_id
+  template_name = mso_esg_contract.remote.template_name
+  anp_name      = mso_esg_contract.remote.anp_name
+  esg_name      = mso_esg_contract.remote.esg_name
+  contract      = mso_esg_contract.remote.contract
+}
+
+data "mso_esg_intra_esg_contract" "remote" {
+  schema_id     = mso_esg_intra_esg_contract.remote.schema_id
+  template_name = mso_esg_intra_esg_contract.remote.template_name
+  anp_name      = mso_esg_intra_esg_contract.remote.anp_name
+  esg_name      = mso_esg_intra_esg_contract.remote.esg_name
+  contract      = mso_esg_intra_esg_contract.remote.contract
+}
+`,
+		testAccMSOESGPrerequisitesConfig(name, siteName),
+		testAccMSOESGRemoteTemplateConfig(name),
+		name+"_esg",
+		name+"_filter",
+		relationshipReference,
+		intraReference,
+	)
 }
 
 func testAccMSOESGContractPrerequisitesConfig(name, siteName string) string {

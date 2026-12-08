@@ -88,7 +88,7 @@ resource "mso_esg" "example" {
   name                 = "Web"
   display_name         = "Web"
   description          = "Web application security group"
-  intra_esg            = "unenforced"
+  intra_esg            = "enforced"
   shutdown             = false
   preferred_group      = false
   deployment_immediacy = "lazy"
@@ -101,6 +101,10 @@ resource "mso_esg" "example" {
   contracts = [{
     name = mso_schema_template_contract.esg_contract.contract_name
     type = "consumer"
+  }]
+
+  intra_esg_contracts = [{
+    name = mso_schema_template_contract.esg_contract.contract_name
   }]
 
   vrf = {

@@ -560,14 +560,14 @@ resource "mso_esg" "test" {
 `, testAccMSOESGPrerequisitesConfig(name, siteName), name+"_alternate_vrf", name+"_alternate_vrf", name+"_template", name+"_template", name+"_esg", name+"_template")
 }
 
-func testAccMSOESGCrossSchemaVRFPrerequisitesConfig(name, siteName string) string {
-	return fmt.Sprintf(`%s
+func testAccMSOESGRemoteTemplateConfig(name string) string {
+	return fmt.Sprintf(`
 resource "mso_schema" "remote" {
-  name = %[2]q
+  name = %[1]q
 
   template {
-    name         = %[3]q
-    display_name = %[3]q
+    name         = %[2]q
+    display_name = %[2]q
     tenant_id    = mso_tenant.esg_test.id
   }
 }
@@ -577,24 +577,27 @@ resource "mso_schema_site" "remote" {
   template_name = one(mso_schema.remote.template).name
   site_id       = data.mso_site.esg_test.id
 }
+`, name+"_remote_schema", name+"_remote_template")
+}
 
+func testAccMSOESGCrossSchemaVRFPrerequisitesConfig(name, siteName string) string {
+	return fmt.Sprintf(`%s%s
 resource "mso_schema_template_vrf" "remote" {
   schema_id    = mso_schema_site.remote.schema_id
   template     = mso_schema_site.remote.template_name
-  name         = %[4]q
-  display_name = %[4]q
+  name         = %[3]q
+  display_name = %[3]q
 }
 
 resource "mso_schema_template_vrf" "remote_alternate" {
   schema_id    = mso_schema_template_vrf.remote.schema_id
   template     = mso_schema_template_vrf.remote.template
-  name         = %[5]q
-  display_name = %[5]q
+  name         = %[4]q
+  display_name = %[4]q
 }
 `,
 		testAccMSOESGPrerequisitesConfig(name, siteName),
-		name+"_remote_schema",
-		name+"_remote_template",
+		testAccMSOESGRemoteTemplateConfig(name),
 		name+"_remote_vrf",
 		name+"_remote_alternate_vrf",
 	)
@@ -1089,4 +1092,77 @@ func testAccCheckESGContractCount(address string, kind models.ESGContractKind, w
 		}
 		return nil
 	}
+}
+
+func TestAccMSOESGIntraESGContractInline(t *testing.T) {
+	name := testAccResourceName("terraform_esg_inline_intra_contract")
+	siteName := testAccSiteName()
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create an ESG with inline intra-ESG contracts") },
+				Config:    testAccMSOESGInlineIntraContractCreateConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "intra_esg_contracts.#", "2"),
+					resource.TestCheckTypeSetElemNestedAttrs("data.mso_esg.inline_contracts", "intra_esg_contracts.*", map[string]string{
+						"name": name + "_contract_first",
+					}),
+					testAccCheckESGContractCount("mso_esg.test", models.ESGIntraESGContract, 2),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Remove one inline intra-ESG contract from the existing ESG") },
+				Config:    testAccMSOESGInlineIntraContractUpdateConfig(name, siteName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("mso_esg.test", plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckTypeSetElemNestedAttrs("mso_esg.test", "intra_esg_contracts.*", map[string]string{
+						"name": name + "_contract_second",
+					}),
+					testAccCheckESGContractCount("mso_esg.test", models.ESGIntraESGContract, 1),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Observe an omitted intra-ESG contract collection") },
+				Config:    testAccMSOESGInlineIntraContractOmittedConfig(name, siteName),
+				Check:     testAccCheckESGContractCount("mso_esg.test", models.ESGIntraESGContract, 1),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Clear a configured empty intra-ESG contract collection") },
+				Config:    testAccMSOESGInlineIntraContractClearConfig(name, siteName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", "intra_esg_contracts.#", "0"),
+					resource.TestCheckResourceAttr("data.mso_esg.inline_contracts", "intra_esg_contracts.#", "0"),
+					testAccCheckESGContractCount("mso_esg.test", models.ESGIntraESGContract, 0),
+				),
+			},
+		},
+	})
+}
+
+func testAccMSOESGInlineIntraContractCreateConfig(name, siteName string) string {
+	return testAccMSOESGCheckContractParentConfig(name, siteName, "Initial intra-ESG contract configuration", `intra_esg_contracts = [
+    { name = mso_schema_template_contract.first.contract_name },
+    { name = mso_schema_template_contract.second.contract_name },
+  ]`)
+}
+
+func testAccMSOESGInlineIntraContractUpdateConfig(name, siteName string) string {
+	return testAccMSOESGCheckContractParentConfig(name, siteName, "Initial intra-ESG contract configuration", `intra_esg_contracts = [
+    { name = mso_schema_template_contract.second.contract_name },
+  ]`)
+}
+
+func testAccMSOESGInlineIntraContractOmittedConfig(name, siteName string) string {
+	return testAccMSOESGCheckContractParentConfig(name, siteName, "Preserve the remote intra-ESG contracts", "")
+}
+
+func testAccMSOESGInlineIntraContractClearConfig(name, siteName string) string {
+	return testAccMSOESGCheckContractParentConfig(name, siteName, "Preserve the remote intra-ESG contracts", "intra_esg_contracts = []")
 }

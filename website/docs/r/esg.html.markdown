@@ -34,7 +34,7 @@ resource "mso_esg" "example" {
   name                 = "Web"
   display_name         = "Web"
   description          = "Web application security group"
-  intra_esg            = "unenforced"
+  intra_esg            = "enforced"
   shutdown             = false
   preferred_group      = false
   deployment_immediacy = "lazy"
@@ -47,6 +47,10 @@ resource "mso_esg" "example" {
   contracts = [{
     name = mso_schema_template_contract.esg_contract.contract_name
     type = "consumer"
+  }]
+
+  intra_esg_contracts = [{
+    name = mso_schema_template_contract.esg_contract.contract_name
   }]
 
   vrf = {
@@ -96,6 +100,11 @@ See the [full ESG example](https://github.com/CiscoDevNet/terraform-provider-mso
     - `schema_id` (String) The ID of the schema containing the contract. Defaults to the ESG's schema.
     - `template_name` (String) The name of the template containing the contract. Defaults to the ESG's template.
     - `type` (String) The relationship of the ESG to the contract. Required. Valid values are `consumer` and `provider`.
+- `intra_esg_contracts` (Set of Object) The contracts associated with intra-ESG communication. When configured, this set manages the full collection. Set to `[]` to remove every association. Omit this attribute to leave the collection unmanaged or use [mso_esg_intra_esg_contract resources](/docs/providers/mso/r/esg_intra_esg_contract.html).
+    - **API**: `templates[].anps[].esgs[].intraEsgContracts[]`.
+    - `name` (String) The name of the referenced contract. Required.
+    - `schema_id` (String) The ID of the schema containing the contract. Defaults to the ESG's schema.
+    - `template_name` (String) The name of the template containing the contract. Defaults to the ESG's template.
 - `vrf` (Object) The VRF associated with the ESG. Required when creating or replacing the ESG. Omit this object on in-place updates to retain the current association.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF. Required and nonempty whenever the `vrf` object is configured.
@@ -137,6 +146,7 @@ import {
 
 - [mso_esg_annotation resource](/docs/providers/mso/r/esg_annotation.html)
 - [mso_esg_contract resource](/docs/providers/mso/r/esg_contract.html)
+- [mso_esg_intra_esg_contract resource](/docs/providers/mso/r/esg_intra_esg_contract.html)
 - [mso_esg data source](/docs/providers/mso/d/esg.html)
 - [mso_schema_template_anp resource](/docs/providers/mso/r/schema_template_anp.html)
 - [mso_schema_template_vrf resource](/docs/providers/mso/r/schema_template_vrf.html)

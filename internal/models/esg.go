@@ -34,6 +34,7 @@ type ESGModel struct {
 	PreferredGroup      types.Bool   `tfsdk:"preferred_group"`
 	Annotations         types.Map    `tfsdk:"annotations"`
 	Contracts           types.Set    `tfsdk:"contracts"`
+	IntraESGContracts   types.Set    `tfsdk:"intra_esg_contracts"`
 	VRF                 types.Object `tfsdk:"vrf"`
 	DeploymentImmediacy types.String `tfsdk:"deployment_immediacy"`
 }
@@ -221,9 +222,10 @@ func ESGResourceSchema() schema.Schema {
 				},
 				MarkdownDescription: "Whether the ESG is included in the preferred group.",
 			},
-			"annotations": annotationsResourceAttribute(),
-			"contracts":   esgContractCollectionResourceAttribute(ESGContractRelationship),
-			"vrf":         esgVRFResourceSchema(),
+			"annotations":         annotationsResourceAttribute(),
+			"contracts":           esgContractCollectionResourceAttribute(ESGContractRelationship),
+			"intra_esg_contracts": esgContractCollectionResourceAttribute(ESGIntraESGContract),
+			"vrf":                 esgVRFResourceSchema(),
 			"deployment_immediacy": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
@@ -283,9 +285,10 @@ func ESGDataSourceSchema() datasourceschema.Schema {
 				Computed:            true,
 				MarkdownDescription: "Whether the ESG is included in the preferred group.",
 			},
-			"annotations": annotationsDataSourceAttribute(),
-			"contracts":   esgContractCollectionDataSourceAttribute(ESGContractRelationship),
-			"vrf":         esgVRFDataSourceSchema(),
+			"annotations":         annotationsDataSourceAttribute(),
+			"contracts":           esgContractCollectionDataSourceAttribute(ESGContractRelationship),
+			"intra_esg_contracts": esgContractCollectionDataSourceAttribute(ESGIntraESGContract),
+			"vrf":                 esgVRFDataSourceSchema(),
 			"deployment_immediacy": datasourceschema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Deployment immediacy of the ESG.",
@@ -349,6 +352,10 @@ func (data *ESGModel) SetFromNDOObject(
 	if err != nil {
 		return err
 	}
+	data.IntraESGContracts, err = readESGContractCollection(object, ESGIntraESGContract)
+	if err != nil {
+		return err
+	}
 	deploymentImmediacy, deploymentImmediacyExists, err := ndoapi.StringField(object, "deploymentImmediacy", ndoapi.OptionalField)
 	if err != nil {
 		return err
@@ -402,6 +409,9 @@ func (data ESGModel) ToPayload(ctx context.Context, configuration ESGModel, diag
 		}
 	}
 	data.addContractCollectionToPayload(configuration.Contracts, data.Contracts, ESGContractRelationship, "contracts", payload, diagnostics)
+	data.addContractCollectionToPayload(
+		configuration.IntraESGContracts, data.IntraESGContracts, ESGIntraESGContract, "intra_esg_contracts", payload, diagnostics,
+	)
 	return payload
 }
 
@@ -421,6 +431,9 @@ func BuildESGPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject
 	}
 	plan.addContractCollectionPatches(
 		configuration.Contracts, plan.Contracts, ESGContractRelationship, "contracts", operations, resolved, diagnostics,
+	)
+	plan.addContractCollectionPatches(
+		configuration.IntraESGContracts, plan.IntraESGContracts, ESGIntraESGContract, "intra_esg_contracts", operations, resolved, diagnostics,
 	)
 	if diagnostics.HasError() {
 		return operations

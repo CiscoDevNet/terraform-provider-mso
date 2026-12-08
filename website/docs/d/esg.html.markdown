@@ -72,6 +72,11 @@ None.
     - `schema_id` (String) The ID of the schema containing the contract.
     - `template_name` (String) The name of the template containing the contract.
     - `type` (String) The role of the ESG in the relationship.
+- `intra_esg_contracts` (Set of Object) The contracts associated with communication within the ESG.
+    - **API**: `templates[].anps[].esgs[].intraEsgContracts[]`.
+    - `name` (String) The name of the contract.
+    - `schema_id` (String) The ID of the schema containing the contract.
+    - `template_name` (String) The name of the template containing the contract.
 - `vrf` (Object) The VRF associated with the ESG.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF.
@@ -87,6 +92,7 @@ None.
 - [mso_esg resource](/docs/providers/mso/r/esg.html)
 - [mso_esg_annotation data source](/docs/providers/mso/d/esg_annotation.html)
 - [mso_esg_contract data source](/docs/providers/mso/d/esg_contract.html)
+- [mso_esg_intra_esg_contract data source](/docs/providers/mso/d/esg_intra_esg_contract.html)
 
 ### External Documentation
 
