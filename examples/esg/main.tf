@@ -164,6 +164,13 @@ resource "mso_esg" "example" {
     "192.0.2.0/24" = { description = "Application network" }
   }
 
+  external_subnet_selectors = {
+    "198.51.100.0/24" = {
+      description = "Partner network"
+      shared      = true
+    }
+  }
+
   vrf = {
     name = mso_schema_template_vrf.example.name
   }

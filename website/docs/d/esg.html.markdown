@@ -95,6 +95,10 @@ None.
 - `subnet_selectors` (Map of Object) The subnet selectors keyed by IP address or CIDR.
     - **API**: `templates[].anps[].esgs[].ipSubnetSelectors[]`. Map keys correspond to `ip`.
     - `description` (String) The description of the subnet selector.
+- `external_subnet_selectors` (Map of Object) The external subnet selectors keyed by IP address or CIDR.
+    - **API**: `templates[].anps[].esgs[].extSubnetSelectors[]`. Map keys correspond to `ip`.
+    - `description` (String) The description of the external subnet selector.
+    - `shared` (Boolean) Whether the external subnet selector is shared.
 - `vrf` (Object) The VRF associated with the ESG.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF.
@@ -116,6 +120,7 @@ None.
 
 - [mso_esg_external_epg_selector data source](/docs/providers/mso/d/esg_external_epg_selector.html)
 - [mso_esg_subnet_selector data source](/docs/providers/mso/d/esg_subnet_selector.html)
+- [mso_esg_external_subnet_selector data source](/docs/providers/mso/d/esg_external_subnet_selector.html)
 
 ### External Documentation
 

@@ -22,24 +22,25 @@ import (
 
 // ESGModel is the aggregate ESG Terraform model.
 type ESGModel struct {
-	ID                   types.String `tfsdk:"id"`
-	SchemaID             types.String `tfsdk:"schema_id"`
-	TemplateName         types.String `tfsdk:"template_name"`
-	ANPName              types.String `tfsdk:"anp_name"`
-	Name                 types.String `tfsdk:"name"`
-	DisplayName          types.String `tfsdk:"display_name"`
-	Description          types.String `tfsdk:"description"`
-	IntraESG             types.String `tfsdk:"intra_esg"`
-	Shutdown             types.Bool   `tfsdk:"shutdown"`
-	PreferredGroup       types.Bool   `tfsdk:"preferred_group"`
-	Annotations          types.Map    `tfsdk:"annotations"`
-	Contracts            types.Set    `tfsdk:"contracts"`
-	IntraESGContracts    types.Set    `tfsdk:"intra_esg_contracts"`
-	EPGSelectors         types.Set    `tfsdk:"epg_selectors"`
-	ExternalEPGSelectors types.Set    `tfsdk:"external_epg_selectors"`
-	SubnetSelectors      types.Map    `tfsdk:"subnet_selectors"`
-	VRF                  types.Object `tfsdk:"vrf"`
-	DeploymentImmediacy  types.String `tfsdk:"deployment_immediacy"`
+	ID                      types.String `tfsdk:"id"`
+	SchemaID                types.String `tfsdk:"schema_id"`
+	TemplateName            types.String `tfsdk:"template_name"`
+	ANPName                 types.String `tfsdk:"anp_name"`
+	Name                    types.String `tfsdk:"name"`
+	DisplayName             types.String `tfsdk:"display_name"`
+	Description             types.String `tfsdk:"description"`
+	IntraESG                types.String `tfsdk:"intra_esg"`
+	Shutdown                types.Bool   `tfsdk:"shutdown"`
+	PreferredGroup          types.Bool   `tfsdk:"preferred_group"`
+	Annotations             types.Map    `tfsdk:"annotations"`
+	Contracts               types.Set    `tfsdk:"contracts"`
+	IntraESGContracts       types.Set    `tfsdk:"intra_esg_contracts"`
+	EPGSelectors            types.Set    `tfsdk:"epg_selectors"`
+	ExternalEPGSelectors    types.Set    `tfsdk:"external_epg_selectors"`
+	SubnetSelectors         types.Map    `tfsdk:"subnet_selectors"`
+	ExternalSubnetSelectors types.Map    `tfsdk:"external_subnet_selectors"`
+	VRF                     types.Object `tfsdk:"vrf"`
+	DeploymentImmediacy     types.String `tfsdk:"deployment_immediacy"`
 }
 
 // ESGIdentityModel identifies an ESG by name within a schema, template, and ANP.
@@ -225,13 +226,14 @@ func ESGResourceSchema() schema.Schema {
 				},
 				MarkdownDescription: "Whether the ESG is included in the preferred group.",
 			},
-			"annotations":            annotationsResourceAttribute(),
-			"contracts":              esgContractCollectionResourceAttribute(ESGContractRelationship),
-			"intra_esg_contracts":    esgContractCollectionResourceAttribute(ESGIntraESGContract),
-			"epg_selectors":          ESGEPGSelector.inlineResourceAttribute(),
-			"external_epg_selectors": ESGExternalEPGSelector.inlineResourceAttribute(),
-			"subnet_selectors":       esgSubnetSelectorsResourceAttribute(ESGSubnetSelectorInternal),
-			"vrf":                    esgVRFResourceSchema(),
+			"annotations":               annotationsResourceAttribute(),
+			"contracts":                 esgContractCollectionResourceAttribute(ESGContractRelationship),
+			"intra_esg_contracts":       esgContractCollectionResourceAttribute(ESGIntraESGContract),
+			"epg_selectors":             ESGEPGSelector.inlineResourceAttribute(),
+			"external_epg_selectors":    ESGExternalEPGSelector.inlineResourceAttribute(),
+			"subnet_selectors":          esgSubnetSelectorsResourceAttribute(ESGSubnetSelectorInternal),
+			"external_subnet_selectors": esgSubnetSelectorsResourceAttribute(ESGSubnetSelectorExternal),
+			"vrf":                       esgVRFResourceSchema(),
 			"deployment_immediacy": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
@@ -291,13 +293,14 @@ func ESGDataSourceSchema() datasourceschema.Schema {
 				Computed:            true,
 				MarkdownDescription: "Whether the ESG is included in the preferred group.",
 			},
-			"annotations":            annotationsDataSourceAttribute(),
-			"contracts":              esgContractCollectionDataSourceAttribute(ESGContractRelationship),
-			"intra_esg_contracts":    esgContractCollectionDataSourceAttribute(ESGIntraESGContract),
-			"epg_selectors":          ESGEPGSelector.inlineDataSourceAttribute(),
-			"external_epg_selectors": ESGExternalEPGSelector.inlineDataSourceAttribute(),
-			"subnet_selectors":       esgSubnetSelectorsDataSourceAttribute(ESGSubnetSelectorInternal),
-			"vrf":                    esgVRFDataSourceSchema(),
+			"annotations":               annotationsDataSourceAttribute(),
+			"contracts":                 esgContractCollectionDataSourceAttribute(ESGContractRelationship),
+			"intra_esg_contracts":       esgContractCollectionDataSourceAttribute(ESGIntraESGContract),
+			"epg_selectors":             ESGEPGSelector.inlineDataSourceAttribute(),
+			"external_epg_selectors":    ESGExternalEPGSelector.inlineDataSourceAttribute(),
+			"subnet_selectors":          esgSubnetSelectorsDataSourceAttribute(ESGSubnetSelectorInternal),
+			"external_subnet_selectors": esgSubnetSelectorsDataSourceAttribute(ESGSubnetSelectorExternal),
+			"vrf":                       esgVRFDataSourceSchema(),
 			"deployment_immediacy": datasourceschema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Deployment immediacy of the ESG.",
@@ -372,6 +375,10 @@ func (data *ESGModel) SetFromNDOObject(
 	if err != nil {
 		return fmt.Errorf("decoding ESG subnet selectors: %w", err)
 	}
+	data.ExternalSubnetSelectors, err = esgSubnetSelectorsTerraformValue(ESGSubnetSelectorExternal, object)
+	if err != nil {
+		return fmt.Errorf("decoding ESG external subnet selectors: %w", err)
+	}
 	deploymentImmediacy, deploymentImmediacyExists, err := ndoapi.StringField(object, "deploymentImmediacy", ndoapi.OptionalField)
 	if err != nil {
 		return err
@@ -439,6 +446,9 @@ func (data ESGModel) ToPayload(ctx context.Context, configuration ESGModel, diag
 	if entries := esgSubnetSelectorsFromTerraform(data.SubnetSelectors, configuration.SubnetSelectors, "subnet_selectors", diagnostics); entries != nil {
 		payload[ESGSubnetSelectorInternal.Collection()] = esgSubnetSelectorsPayload(ESGSubnetSelectorInternal, entries)
 	}
+	if entries := esgSubnetSelectorsFromTerraform(data.ExternalSubnetSelectors, configuration.ExternalSubnetSelectors, "external_subnet_selectors", diagnostics); entries != nil {
+		payload[ESGSubnetSelectorExternal.Collection()] = esgSubnetSelectorsPayload(ESGSubnetSelectorExternal, entries)
+	}
 	return payload
 }
 
@@ -474,6 +484,13 @@ func BuildESGPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject
 	subnets := esgSubnetSelectorsFromTerraform(plan.SubnetSelectors, configuration.SubnetSelectors, "subnet_selectors", diagnostics)
 	if err := patchESGSubnetSelectors(ESGSubnetSelectorInternal, subnets, resolved, operations); err != nil {
 		diagnostics.AddError("Failed to Update ESG Subnet Selectors", err.Error())
+		return operations
+	}
+	externalSubnets := esgSubnetSelectorsFromTerraform(
+		plan.ExternalSubnetSelectors, configuration.ExternalSubnetSelectors, "external_subnet_selectors", diagnostics,
+	)
+	if err := patchESGSubnetSelectors(ESGSubnetSelectorExternal, externalSubnets, resolved, operations); err != nil {
+		diagnostics.AddError("Failed to Update ESG External Subnet Selectors", err.Error())
 		return operations
 	}
 	if !configuration.VRF.IsNull() {

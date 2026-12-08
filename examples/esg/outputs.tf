@@ -37,3 +37,8 @@ output "subnet_selectors" {
   description = "Subnet selectors observed on the ESG."
   value       = data.mso_esg.example.subnet_selectors
 }
+
+output "external_subnet_selectors" {
+  description = "External subnet selectors observed on the ESG."
+  value       = data.mso_esg.example.external_subnet_selectors
+}

@@ -1264,6 +1264,10 @@ func TestAccMSOESGSubnetSelectorsInline(t *testing.T) {
 	testAccESGSubnetSelectorsInline(t, models.ESGSubnetSelectorInternal, "subnet_selectors")
 }
 
+func TestAccMSOESGExternalSubnetSelectorsInline(t *testing.T) {
+	testAccESGSubnetSelectorsInline(t, models.ESGSubnetSelectorExternal, "external_subnet_selectors")
+}
+
 func testAccESGSubnetSelectorsInline(t *testing.T, kind models.ESGSubnetSelectorKind, attribute string) {
 	t.Helper()
 	name := testAccResourceName("terraform_esg_inline_subnet")
