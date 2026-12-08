@@ -38,6 +38,20 @@ resource "mso_l3out" "example" {
   import_route_control_enabled = true
   originate_default_route      = "in_addition"
 
+  node_groups = {
+    edge = {
+      description              = "Edge node group"
+      node_routing_policy_uuid = mso_tenant_policies_l3out_node_routing_policy.example.uuid
+      target_dscp              = "cs5"
+      bfd_multi_hop = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 7
+        key                    = var.node_group_bfd_key
+      }
+    }
+  }
+
   route_maps = {
     outbound_uuid                           = mso_tenant_policies_route_map_policy_route_control.outbound.uuid
     interleak_uuid                          = mso_tenant_policies_route_map_policy_route_control.interleak.uuid
@@ -79,7 +93,7 @@ The full example requires Nexus Dashboard 4.1+ (NDO 5.1+) to create route-map co
 ### Required
 
 - `template_id` (String) The UUID of the existing L3Out template.
-    - **API**: template `templateId`, request path `{template_id}`.
+    - **API**: `templateId`.
     - **Force New**: `true`.
 - `name` (String) The name of the L3Out.
     - **API**: `l3outTemplate.l3outs[].name`.
@@ -158,6 +172,33 @@ The full example requires Nexus Dashboard 4.1+ (NDO 5.1+) to create route-map co
     - **API**: `l3outTemplate.l3outs[].tagAnnotations[]`, using `tagKey` and `tagValue`.
     - **Validation**: Keys and values must be nonempty, and values cannot be null. Different keys can have the same value.
 
+- `node_groups` (Map of Object) Node group policies on the L3Out, keyed by policy name. When configured, this map defines all node group policies on the L3Out: policy names not included in the map are removed during apply. Set to `{}` to remove all node group policies. To manage node group policies individually, omit this attribute and use [mso_l3out_node_group_policy](/docs/providers/mso/r/l3out_node_group_policy.html) resources.
+    - **API**: `l3outTemplate.l3outs[].nodeGroups[]`.
+    - **Validation**: Policy names must contain at least one character and map values cannot be null.
+    - `description` (String) The node group description. Set to `""` to clear the description.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].description`.
+    - `node_routing_policy_uuid` (String) The tenant node routing policy UUID. Set to `""` to remove the node routing policy association.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].nodeRoutingPolicyRef`.
+    - `target_dscp` (String) The node group DSCP level.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].targetDscp`.
+        - **Valid values**: `af11`, `af12`, `af13`, `af21`, `af22`, `af23`, `af31`, `af32`, `af33`, `af41`, `af42`, `af43`, `cs0` through `cs7`, `expedited_forwarding`, `voice_admit`, `unspecified`.
+        - **NDO default**: `unspecified` when the field is absent on a new node group.
+    - `bfd_multi_hop` (Object) Multi-hop BFD authentication settings. Omit to preserve the settings, or configure `{}` or `enabled = false` to remove them. BFD timers and administrative state are configured in the referenced tenant node routing policy.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop`.
+        - **Validation**: Other settings require `node_groups["<name>"].bfd_multi_hop.enabled = true`.
+        - `enabled` (Boolean) Whether the multi-hop BFD authentication settings object is configured. This does not enable the BFD protocol or authentication.
+            - **API**: Presence of `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop`.
+            - **Provider default**: `false` when the `bfd_multi_hop` object is configured without `enabled`.
+        - `authentication_enabled` (Boolean) Whether BFD authentication is enabled. Set to `false` to disable authentication.
+            - **API**: `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop.authEnabled`.
+            - **Provider default**: `false` when creating the `bfd_multi_hop` object without a configured or prior value.
+        - `key_id` (Number) The BFD authentication key ID.
+            - **API**: `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop.keyID`.
+        - `key` (String, Sensitive) The BFD authentication key. Omit to preserve an existing key.
+            - **API**: `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop.key.value`.
+
+-> NDO returns opaque authentication key references. Configured node-group keys are retained in Terraform state, but cannot be recovered during import or verified after an external key change. Key values configured while authentication is disabled are not evidence that NDO changed its stored key. Protect Terraform state because it contains configured keys.
+
 ### Read-Only
 
 - `uuid` (String) The UUID assigned to the L3Out by NDO.
@@ -189,6 +230,8 @@ import {
 ### Related Terraform Objects
 
 - [mso_l3out_annotation resource](/docs/providers/mso/r/l3out_annotation.html)
+- [mso_l3out_node_group_policy resource](/docs/providers/mso/r/l3out_node_group_policy.html)
+- [mso_tenant_policies_l3out_node_routing_policy resource](/docs/providers/mso/r/tenant_policies_l3out_node_routing_policy.html)
 - [mso_l3out data source](/docs/providers/mso/d/l3out.html)
 - [mso_template resource](/docs/providers/mso/r/template.html)
 - [mso_schema_template_vrf resource](/docs/providers/mso/r/schema_template_vrf.html)
