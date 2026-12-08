@@ -22,3 +22,8 @@ output "intra_esg_contracts" {
   description = "The intra-ESG contracts read from the ESG."
   value       = data.mso_esg.example.intra_esg_contracts
 }
+
+output "epg_selectors" {
+  description = "All EPG selectors read from the ESG."
+  value       = data.mso_esg.example.epg_selectors
+}

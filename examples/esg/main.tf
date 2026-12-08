@@ -81,6 +81,27 @@ resource "mso_schema_template_contract" "esg_contract" {
   }
 }
 
+resource "mso_schema_template_bd" "app" {
+  schema_id              = mso_schema.example.id
+  template_name          = mso_schema_site.example.template_name
+  name                   = "example_esg_bd"
+  display_name           = "Example ESG bridge domain"
+  vrf_name               = mso_schema_template_vrf.example.name
+  layer2_unknown_unicast = "proxy"
+}
+
+resource "mso_schema_template_anp_epg" "app" {
+  schema_id     = mso_schema.example.id
+  template_name = mso_schema_site.example.template_name
+  anp_name      = mso_schema_template_anp.example.name
+  name          = "example_esg_app"
+  display_name  = "Example ESG application EPG"
+  bd_name       = mso_schema_template_bd.app.name
+  vrf_name      = mso_schema_template_vrf.example.name
+}
+
+
+
 resource "mso_esg" "example" {
   schema_id            = mso_schema.example.id
   template_name        = mso_schema_site.example.template_name
@@ -106,6 +127,15 @@ resource "mso_esg" "example" {
   intra_esg_contracts = [{
     name = mso_schema_template_contract.esg_contract.contract_name
   }]
+
+
+  epg_selectors = [{
+    epg = {
+      name = mso_schema_template_anp_epg.app.name
+    }
+    description = "Example EPG selector"
+  }]
+
 
   vrf = {
     name = mso_schema_template_vrf.example.name

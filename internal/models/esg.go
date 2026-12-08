@@ -35,6 +35,7 @@ type ESGModel struct {
 	Annotations         types.Map    `tfsdk:"annotations"`
 	Contracts           types.Set    `tfsdk:"contracts"`
 	IntraESGContracts   types.Set    `tfsdk:"intra_esg_contracts"`
+	EPGSelectors        types.Set    `tfsdk:"epg_selectors"`
 	VRF                 types.Object `tfsdk:"vrf"`
 	DeploymentImmediacy types.String `tfsdk:"deployment_immediacy"`
 }
@@ -225,6 +226,7 @@ func ESGResourceSchema() schema.Schema {
 			"annotations":         annotationsResourceAttribute(),
 			"contracts":           esgContractCollectionResourceAttribute(ESGContractRelationship),
 			"intra_esg_contracts": esgContractCollectionResourceAttribute(ESGIntraESGContract),
+			"epg_selectors":       ESGEPGSelector.inlineResourceAttribute(),
 			"vrf":                 esgVRFResourceSchema(),
 			"deployment_immediacy": schema.StringAttribute{
 				Optional: true,
@@ -288,6 +290,7 @@ func ESGDataSourceSchema() datasourceschema.Schema {
 			"annotations":         annotationsDataSourceAttribute(),
 			"contracts":           esgContractCollectionDataSourceAttribute(ESGContractRelationship),
 			"intra_esg_contracts": esgContractCollectionDataSourceAttribute(ESGIntraESGContract),
+			"epg_selectors":       ESGEPGSelector.inlineDataSourceAttribute(),
 			"vrf":                 esgVRFDataSourceSchema(),
 			"deployment_immediacy": datasourceschema.StringAttribute{
 				Computed:            true,
@@ -356,6 +359,9 @@ func (data *ESGModel) SetFromNDOObject(
 	if err != nil {
 		return err
 	}
+	if err := data.setEPGSelectorsFromNDO(object); err != nil {
+		return fmt.Errorf("decoding ESG EPG selectors: %w", err)
+	}
 	deploymentImmediacy, deploymentImmediacyExists, err := ndoapi.StringField(object, "deploymentImmediacy", ndoapi.OptionalField)
 	if err != nil {
 		return err
@@ -412,6 +418,14 @@ func (data ESGModel) ToPayload(ctx context.Context, configuration ESGModel, diag
 	data.addContractCollectionToPayload(
 		configuration.IntraESGContracts, data.IntraESGContracts, ESGIntraESGContract, "intra_esg_contracts", payload, diagnostics,
 	)
+	data.forEachConfiguredEPGSelectorCollection(configuration, diagnostics, func(kind ESGEPGSelectorKind, entries []ESGEPGSelectorEntry) error {
+		items := make([]map[string]any, 0, len(entries))
+		for _, entry := range entries {
+			items = append(items, kind.Payload(entry))
+		}
+		payload[kind.Collection()] = items
+		return nil
+	})
 	return payload
 }
 
@@ -435,6 +449,12 @@ func BuildESGPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject
 	plan.addContractCollectionPatches(
 		configuration.IntraESGContracts, plan.IntraESGContracts, ESGIntraESGContract, "intra_esg_contracts", operations, resolved, diagnostics,
 	)
+	if diagnostics.HasError() {
+		return operations
+	}
+	plan.forEachConfiguredEPGSelectorCollection(configuration, diagnostics, func(kind ESGEPGSelectorKind, entries []ESGEPGSelectorEntry) error {
+		return kind.addInlineOperations(operations, resolved, entries)
+	})
 	if diagnostics.HasError() {
 		return operations
 	}

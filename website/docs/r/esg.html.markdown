@@ -53,6 +53,15 @@ resource "mso_esg" "example" {
     name = mso_schema_template_contract.esg_contract.contract_name
   }]
 
+
+  epg_selectors = [{
+    epg = {
+      name = mso_schema_template_anp_epg.app.name
+    }
+    description = "Example EPG selector"
+  }]
+
+
   vrf = {
     name = mso_schema_template_vrf.example.name
   }
@@ -105,6 +114,15 @@ See the [full ESG example](https://github.com/CiscoDevNet/terraform-provider-mso
     - `name` (String) The name of the referenced contract. Required.
     - `schema_id` (String) The ID of the schema containing the contract. Defaults to the ESG's schema.
     - `template_name` (String) The name of the template containing the contract. Defaults to the ESG's template.
+- `epg_selectors` (Set of Object) The EPG selectors on the ESG. Omit to preserve the collection, configure to manage all its entries, or set to `[]` to remove them. Omit this attribute when using [mso_esg_epg_selector](/docs/providers/mso/r/esg_epg_selector.html) for entries in this collection.
+    - **API**: `templates[].anps[].esgs[].epgSelectors[]`.
+    - `epg` (Object) The target reference.
+        - `name` (String) The name of the target EPG.
+        - `schema_id` (String) The ID of the schema defining the target.
+        - `template_name` (String) The name of the template defining the target.
+        - `anp_name` (String) The name of the ANP defining the target.
+    - `description` (String) The description of the selector.
+    - Omitted reference scope defaults to the ESG scope. See the [standalone schema](/docs/providers/mso/r/esg_epg_selector.html) for the target fields.
 - `vrf` (Object) The VRF associated with the ESG. Required when creating or replacing the ESG. Omit this object on in-place updates to retain the current association.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF. Required and nonempty whenever the `vrf` object is configured.
@@ -150,6 +168,9 @@ import {
 - [mso_esg data source](/docs/providers/mso/d/esg.html)
 - [mso_schema_template_anp resource](/docs/providers/mso/r/schema_template_anp.html)
 - [mso_schema_template_vrf resource](/docs/providers/mso/r/schema_template_vrf.html)
+
+- [mso_esg_epg_selector resource](/docs/providers/mso/r/esg_epg_selector.html)
+
 
 ### External Documentation
 

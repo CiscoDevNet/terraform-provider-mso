@@ -1166,3 +1166,92 @@ func testAccMSOESGInlineIntraContractOmittedConfig(name, siteName string) string
 func testAccMSOESGInlineIntraContractClearConfig(name, siteName string) string {
 	return testAccMSOESGCheckContractParentConfig(name, siteName, "Preserve the remote intra-ESG contracts", "intra_esg_contracts = []")
 }
+
+// These cases exercise authoritative inline collections through the parent ESG.
+func TestAccMSOESGEPGSelectorsInline(t *testing.T) {
+	testAccMSOESGEPGSelectorsInline(t, esgEPGSelectorFixture)
+}
+
+func testAccMSOESGEPGSelectorsInline(t *testing.T, fixture esgEPGSelectorAcceptanceFixture) {
+	t.Helper()
+	name := testAccResourceName("terraform_esg_epg_selector_inline")
+	siteName := testAccSiteName()
+	collectionSize := fixture.collection + ".#"
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Configure a selector in the inline", fixture.collection, "collection")
+				},
+				Config: testAccMSOESGEPGSelectorsInlineConfig(name, siteName, fixture, "first", "initial"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckTypeSetElemNestedAttrs("mso_esg.test", fixture.collection+".*", map[string]string{
+						fixture.reference + ".name": name + "_target_first", "description": "initial",
+					}),
+					resource.TestCheckResourceAttr("data.mso_esg.parent", collectionSize, "1"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Replace the target in the inline", fixture.collection, "collection")
+				},
+				Config: testAccMSOESGEPGSelectorsInlineConfig(name, siteName, fixture, "second", "replacement entry"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("mso_esg.test", plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckTypeSetElemNestedAttrs("data.mso_esg.parent", fixture.collection+".*", map[string]string{
+						fixture.reference + ".name": name + "_target_second", "description": "replacement entry",
+					}),
+					resource.TestCheckResourceAttr("mso_esg.test", collectionSize, "1"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Preserve selectors when the inline", fixture.collection, "collection is omitted")
+				},
+				Config: testAccMSOESGEPGSelectorsInlineConfig(name, siteName, fixture, "omit", ""),
+				Check:  resource.TestCheckResourceAttr("data.mso_esg.parent", collectionSize, "1"),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Clear selectors with an empty inline", fixture.collection, "collection")
+				},
+				Config: testAccMSOESGEPGSelectorsInlineConfig(name, siteName, fixture, "empty", ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_esg.test", collectionSize, "0"),
+					resource.TestCheckResourceAttr("data.mso_esg.parent", collectionSize, "0"),
+				),
+			},
+		},
+	})
+}
+
+func testAccMSOESGEPGSelectorsInlineConfig(name, siteName string, fixture esgEPGSelectorAcceptanceFixture, target, description string) string {
+	var inline string
+	switch target {
+	case "omit":
+		inline = "description = \"parent update with selector collection omitted\""
+	case "empty":
+		inline = fixture.collection + " = []"
+	default:
+		inline = fmt.Sprintf(`%s = [{
+    %s = { name = %s[%d].%s }
+    description = %q
+  }]`, fixture.collection, fixture.reference, fixture.target, esgEPGSelectorTestTargetIndex(target), fixture.targetName(), description)
+	}
+	return fmt.Sprintf(`%s
+data "mso_esg" "parent" {
+  schema_id     = mso_esg.test.schema_id
+  template_name = mso_esg.test.template_name
+  anp_name      = mso_esg.test.anp_name
+  name          = mso_esg.test.name
+  depends_on    = [mso_esg.test]
+}
+`, testAccMSOESGEPGSelectorParentConfig(name, siteName, fixture, inline))
+}
