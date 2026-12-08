@@ -99,6 +99,12 @@ None.
     - **API**: `templates[].anps[].esgs[].extSubnetSelectors[]`. Map keys correspond to `ip`.
     - `description` (String) The description of the external subnet selector.
     - `shared` (Boolean) Whether the external subnet selector is shared.
+- `tag_selectors` (Set of Object) The tag selectors on the ESG.
+    - **API**: `templates[].anps[].esgs[].tagSelectors[]`.
+    - `key` (String) The tag key matched by the selector.
+    - `operator` (String) The operator used to match the tag value.
+    - `value` (String) The tag value matched by the selector.
+    - `description` (String) The description of the tag selector.
 - `vrf` (Object) The VRF associated with the ESG.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF.
@@ -111,6 +117,7 @@ None.
 
 ### Related Terraform Objects
 
+- [mso_esg_tag_selector data source](/docs/providers/mso/d/esg_tag_selector.html)
 - [mso_esg resource](/docs/providers/mso/r/esg.html)
 - [mso_esg_annotation data source](/docs/providers/mso/d/esg_annotation.html)
 - [mso_esg_contract data source](/docs/providers/mso/d/esg_contract.html)

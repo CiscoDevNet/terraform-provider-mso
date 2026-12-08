@@ -1363,3 +1363,126 @@ data "mso_esg" "observed" {
 		},
 	})
 }
+
+func TestAccMSOESGTagSelectorsInline(t *testing.T) {
+	name := testAccResourceName("terraform_esg_tag_inline")
+	site := testAccSiteName()
+	const address = "mso_esg.test"
+	const dataAddress = "data.mso_esg.tag_selectors"
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create inline ESG tag selectors with the same key") },
+				Config:    testAccESGTagSelectorsInlineCreateConfig(name, site),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "tag_selectors.#", "2"),
+					resource.TestCheckResourceAttr(dataAddress, "tag_selectors.#", "2"),
+					resource.TestCheckTypeSetElemNestedAttrs(dataAddress, "tag_selectors.*", map[string]string{
+						"key": "environment", "operator": "equals", "value": "production",
+					}),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Reconcile an inline selector and remove its sibling") },
+				Config:    testAccESGTagSelectorsInlineUpdateConfig(name, site),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(dataAddress, "tag_selectors.#", "1"),
+					resource.TestCheckTypeSetElemNestedAttrs(dataAddress, "tag_selectors.*", map[string]string{
+						"key": "environment", "operator": "equals", "value": "production", "description": "Updated production description",
+					}),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Omit inline tag selectors and preserve the existing collection") },
+				Config:    testAccESGTagSelectorsInlineOmitConfig(name, site),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(address, "description", "Parent update while tag selectors are omitted"),
+					resource.TestCheckResourceAttr(dataAddress, "tag_selectors.#", "1"),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Clear ESG tag selectors with an explicit empty collection") },
+				Config:    testAccESGTagSelectorsInlineClearConfig(name, site),
+				Check:     resource.TestCheckResourceAttr(dataAddress, "tag_selectors.#", "0"),
+			},
+		},
+	})
+}
+
+func testAccESGTagSelectorsInlineCreateConfig(name, site string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema_site.esg_test.schema_id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  tag_selectors = [
+    { key = "environment", operator = "equals", value = "production" },
+    { key = "environment", operator = "regex", value = "staging.*", description = "Staging endpoints" },
+  ]
+}
+%s
+`, testAccMSOESGPrerequisitesConfig(name, site), name+"_esg", testAccESGTagSelectorsInlineDataSource())
+}
+
+func testAccESGTagSelectorsInlineUpdateConfig(name, site string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema_site.esg_test.schema_id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  tag_selectors = [
+    { key = "environment", operator = "equals", value = "production", description = "Updated production description" },
+  ]
+}
+%s
+`, testAccMSOESGPrerequisitesConfig(name, site), name+"_esg", testAccESGTagSelectorsInlineDataSource())
+}
+
+func testAccESGTagSelectorsInlineOmitConfig(name, site string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema_site.esg_test.schema_id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  description   = "Parent update while tag selectors are omitted"
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+}
+%s
+`, testAccMSOESGPrerequisitesConfig(name, site), name+"_esg", testAccESGTagSelectorsInlineDataSource())
+}
+
+func testAccESGTagSelectorsInlineClearConfig(name, site string) string {
+	return fmt.Sprintf(`%s
+resource "mso_esg" "test" {
+  schema_id     = mso_schema_site.esg_test.schema_id
+  template_name = mso_schema_site.esg_test.template_name
+  anp_name      = mso_schema_template_anp.esg_test.name
+  name          = %q
+  vrf           = { name = mso_schema_template_vrf.esg_test.name }
+  tag_selectors = []
+}
+%s
+`, testAccMSOESGPrerequisitesConfig(name, site), name+"_esg", testAccESGTagSelectorsInlineDataSource())
+}
+
+func testAccESGTagSelectorsInlineDataSource() string {
+	return `
+data "mso_esg" "tag_selectors" {
+  schema_id     = mso_esg.test.schema_id
+  template_name = mso_esg.test.template_name
+  anp_name      = mso_esg.test.anp_name
+  name          = mso_esg.test.name
+  depends_on    = [mso_esg.test]
+}
+`
+}

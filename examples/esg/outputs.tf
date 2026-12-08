@@ -42,3 +42,8 @@ output "external_subnet_selectors" {
   description = "External subnet selectors observed on the ESG."
   value       = data.mso_esg.example.external_subnet_selectors
 }
+
+output "tag_selectors" {
+  description = "All tag selectors read from the ESG."
+  value       = data.mso_esg.example.tag_selectors
+}

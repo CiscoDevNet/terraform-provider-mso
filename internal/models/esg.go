@@ -39,6 +39,7 @@ type ESGModel struct {
 	ExternalEPGSelectors    types.Set    `tfsdk:"external_epg_selectors"`
 	SubnetSelectors         types.Map    `tfsdk:"subnet_selectors"`
 	ExternalSubnetSelectors types.Map    `tfsdk:"external_subnet_selectors"`
+	TagSelectors            types.Set    `tfsdk:"tag_selectors"`
 	VRF                     types.Object `tfsdk:"vrf"`
 	DeploymentImmediacy     types.String `tfsdk:"deployment_immediacy"`
 }
@@ -233,6 +234,7 @@ func ESGResourceSchema() schema.Schema {
 			"external_epg_selectors":    ESGExternalEPGSelector.inlineResourceAttribute(),
 			"subnet_selectors":          esgSubnetSelectorsResourceAttribute(ESGSubnetSelectorInternal),
 			"external_subnet_selectors": esgSubnetSelectorsResourceAttribute(ESGSubnetSelectorExternal),
+			"tag_selectors":             esgTagSelectorsResourceAttribute(),
 			"vrf":                       esgVRFResourceSchema(),
 			"deployment_immediacy": schema.StringAttribute{
 				Optional: true,
@@ -300,6 +302,7 @@ func ESGDataSourceSchema() datasourceschema.Schema {
 			"external_epg_selectors":    ESGExternalEPGSelector.inlineDataSourceAttribute(),
 			"subnet_selectors":          esgSubnetSelectorsDataSourceAttribute(ESGSubnetSelectorInternal),
 			"external_subnet_selectors": esgSubnetSelectorsDataSourceAttribute(ESGSubnetSelectorExternal),
+			"tag_selectors":             esgTagSelectorsDataSourceAttribute(),
 			"vrf":                       esgVRFDataSourceSchema(),
 			"deployment_immediacy": datasourceschema.StringAttribute{
 				Computed:            true,
@@ -379,6 +382,14 @@ func (data *ESGModel) SetFromNDOObject(
 	if err != nil {
 		return fmt.Errorf("decoding ESG external subnet selectors: %w", err)
 	}
+	var tagSelectorDiagnostics diag.Diagnostics
+	data.TagSelectors, err = esgTagSelectorsFromNDO(ctx, object, &tagSelectorDiagnostics)
+	if err != nil {
+		return fmt.Errorf("decoding ESG tag selectors: %w", err)
+	}
+	if tagSelectorDiagnostics.HasError() {
+		return fmt.Errorf("building ESG tag selector state: %s", tagSelectorDiagnostics.Errors()[0].Detail())
+	}
 	deploymentImmediacy, deploymentImmediacyExists, err := ndoapi.StringField(object, "deploymentImmediacy", ndoapi.OptionalField)
 	if err != nil {
 		return err
@@ -449,6 +460,13 @@ func (data ESGModel) ToPayload(ctx context.Context, configuration ESGModel, diag
 	if entries := esgSubnetSelectorsFromTerraform(data.ExternalSubnetSelectors, configuration.ExternalSubnetSelectors, "external_subnet_selectors", diagnostics); entries != nil {
 		payload[ESGSubnetSelectorExternal.Collection()] = esgSubnetSelectorsPayload(ESGSubnetSelectorExternal, entries)
 	}
+	if !configuration.TagSelectors.IsNull() {
+		selectors := esgTagSelectorsFromTerraform(ctx, data.TagSelectors, diagnostics)
+		if diagnostics.HasError() {
+			return nil
+		}
+		payload[ESGTagSelectorsField] = esgTagSelectorsPayload(selectors)
+	}
 	return payload
 }
 
@@ -463,6 +481,16 @@ func BuildESGPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject
 		}
 		if err := annotations.AddPatchOperations(operations, resolved.Object); err != nil {
 			diagnostics.AddError("Failed to Update ESG Annotations", err.Error())
+			return operations
+		}
+	}
+	if !configuration.TagSelectors.IsNull() {
+		selectors := esgTagSelectorsFromTerraform(ctx, plan.TagSelectors, diagnostics)
+		if diagnostics.HasError() {
+			return operations
+		}
+		if err := addESGTagSelectorOperations(operations, resolved, selectors); err != nil {
+			diagnostics.AddError("Failed to Update ESG Tag Selectors", err.Error())
 			return operations
 		}
 	}

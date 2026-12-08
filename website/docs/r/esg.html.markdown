@@ -39,6 +39,10 @@ resource "mso_esg" "example" {
   preferred_group      = false
   deployment_immediacy = "immediate"
 
+  tag_selectors = [
+    { key = "environment", operator = "equals", value = "production" },
+  ]
+
   annotations = {
     owner   = "platform-team"
     purpose = "application-security"
@@ -156,6 +160,12 @@ See the [full ESG example](https://github.com/CiscoDevNet/terraform-provider-mso
     - **API**: `templates[].anps[].esgs[].extSubnetSelectors[]`. Map keys correspond to `ip`.
     - `description` (String) The selector description. Omit to preserve it or set to `""` to clear it.
     - `shared` (Boolean) Whether the selector is shared. NDO defaults to `false` on create. Omit to preserve it on update.
+- `tag_selectors` (Set of Object) The tag selectors on the ESG, identified by key, operator, and value. Omit to observe existing selectors. Set to `[]` to clear the collection. When configured, Terraform removes every selector absent from the set. To manage entries individually, omit this attribute and use [mso_esg_tag_selector](/docs/providers/mso/r/esg_tag_selector.html) resources.
+    - **API**: `templates[].anps[].esgs[].tagSelectors[]`.
+    - `key` (String) The tag key matched by the selector.
+    - `operator` (String) The operator used to match the tag value. Valid values are `equals`, `contains`, and `regex`.
+    - `value` (String) The tag value matched by the selector.
+    - `description` (String) The description of the tag selector. Omit to preserve the current description. Set to `""` to clear it.
 - `vrf` (Object) The VRF associated with the ESG. Required when creating or replacing the ESG. Omit this object on in-place updates to retain the current association.
     - **API**: `templates[].anps[].esgs[].vrfRef`.
     - `name` (String) The name of the referenced VRF. Required and nonempty whenever the `vrf` object is configured.
@@ -195,6 +205,7 @@ import {
 
 ### Related Terraform Objects
 
+- [mso_esg_tag_selector resource](/docs/providers/mso/r/esg_tag_selector.html)
 - [mso_esg_annotation resource](/docs/providers/mso/r/esg_annotation.html)
 - [mso_esg_contract resource](/docs/providers/mso/r/esg_contract.html)
 - [mso_esg_intra_esg_contract resource](/docs/providers/mso/r/esg_intra_esg_contract.html)

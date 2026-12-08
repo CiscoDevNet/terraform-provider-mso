@@ -130,6 +130,10 @@ resource "mso_esg" "example" {
   preferred_group      = false
   deployment_immediacy = "immediate"
 
+  tag_selectors = [
+    { key = "environment", operator = "equals", value = "production" },
+  ]
+
   annotations = {
     owner   = "platform-team"
     purpose = "application-security"
