@@ -10,6 +10,37 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
+// RequireObjectOnCreate requires a configured object for creates and replacements.
+func RequireObjectOnCreate() planmodifier.Object {
+	return requireObjectOnCreate{}
+}
+
+type requireObjectOnCreate struct{}
+
+func (modifier requireObjectOnCreate) Description(context.Context) string {
+	return "Require this attribute when creating or replacing the resource."
+}
+
+func (modifier requireObjectOnCreate) MarkdownDescription(ctx context.Context) string {
+	return modifier.Description(ctx)
+}
+
+func (modifier requireObjectOnCreate) PlanModifyObject(
+	_ context.Context,
+	request planmodifier.ObjectRequest,
+	response *planmodifier.ObjectResponse,
+) {
+	if request.Plan.Raw.IsNull() || !request.State.Raw.IsNull() || !request.ConfigValue.IsNull() {
+		return
+	}
+
+	response.Diagnostics.AddAttributeError(
+		request.Path,
+		"Missing Required Attribute",
+		"Set this attribute when creating or replacing the resource.",
+	)
+}
+
 // UseConfiguredDisabledObject prevents computed settings from being carried
 // forward when an object is explicitly disabled, including with {}.
 func UseConfiguredDisabledObject(enabledAttribute string) planmodifier.Object {
