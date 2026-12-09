@@ -1,0 +1,157 @@
+---
+layout: "mso"
+page_title: "MSO: mso_esg"
+subcategory: "Application Profiles"
+sidebar_current: "docs-mso-resource-esg"
+description: |-
+  Manages an ESG in an MSO schema template.
+---
+
+# mso_esg (Resource)
+
+Manages one Endpoint Security Group (ESG) inside an Application Network Profile (ANP) in an MSO schema template. Create the schema template, ANP, and associated VRF first.
+
+- **Supported versions**: Nexus Dashboard 4.1.1+ (NDO 5.1+).
+
+## API Information
+
+- **Create**: `GET /mso/api/v1/schemas/{schema_id}`, then `PATCH /mso/api/v1/schemas/{schema_id}` with an `add` operation under the selected template's ANP `esgs` collection.
+- **Read**: `GET /mso/api/v1/schemas/{schema_id}` and select the ESG by template name, ANP name, and ESG name.
+- **Update**: `GET` the current schema, then `PATCH /mso/api/v1/schemas/{schema_id}` with changes to the selected ESG.
+- **Delete**: `GET` the current schema, then `PATCH /mso/api/v1/schemas/{schema_id}` with a `remove` operation.
+
+## GUI Information
+
+In Nexus Dashboard 4.1.1+ (NDO 5.1+), choose **Manage > Orchestration > Tenant Templates**. Open the schema and template, then choose **Create Object > ESG** or select an existing ESG to view or edit its settings.
+
+## Example Usage
+
+```terraform
+resource "mso_esg" "example" {
+  schema_id            = mso_schema.example.id
+  template_name        = mso_schema_site.example.template_name
+  anp_name             = mso_schema_template_anp.example.name
+  name                 = "Web"
+  display_name         = "Web"
+  description          = "Web application security group"
+  intra_esg            = "enforced"
+  shutdown             = false
+  preferred_group      = false
+  deployment_immediacy = "lazy"
+
+  annotations = {
+    owner   = "platform-team"
+    purpose = "application-security"
+  }
+
+  contracts = [{
+    name = mso_schema_template_contract.esg_contract.contract_name
+    type = "consumer"
+  }]
+
+  intra_esg_contracts = [{
+    name = mso_schema_template_contract.esg_contract.contract_name
+  }]
+
+  vrf = {
+    name = mso_schema_template_vrf.example.name
+  }
+}
+```
+
+See the [full ESG example](https://github.com/CiscoDevNet/terraform-provider-mso/tree/develop/examples/esg) for the parent resource relationships and data source.
+
+## Schema
+
+### Required
+
+- `schema_id` (String) The ID of the schema containing the ESG.
+    - **API**: schema `id`, request path `{schema_id}`.
+    - **Force New**: `true`.
+- `template_name` (String) The name of the schema template containing the ESG.
+    - **API**: `templates[].name`.
+    - **Force New**: `true`.
+- `anp_name` (String) The name of the application network profile (ANP) containing the ESG.
+    - **API**: `templates[].anps[].name`.
+    - **Force New**: `true`.
+- `name` (String) The name of the ESG.
+    - **API**: `templates[].anps[].esgs[].name`.
+    - **Force New**: `true`.
+
+### Optional
+
+- `display_name` (String) The display name of the ESG. Defaults to the ESG name on create.
+    - **API**: `templates[].anps[].esgs[].displayName`.
+- `description` (String) The description of the ESG. Set to `""` to clear the description.
+    - **API**: `templates[].anps[].esgs[].description`.
+- `intra_esg` (String) The contract enforcement mode for traffic within the ESG.
+    - **API**: `templates[].anps[].esgs[].intraEsg`.
+    - **Valid values**: `enforced`, `unenforced`.
+- `shutdown` (Boolean) Whether the ESG is administratively shut down.
+    - **API**: `templates[].anps[].esgs[].shutdown`.
+- `preferred_group` (Boolean) Whether the ESG is included in the preferred group.
+    - **API**: `templates[].anps[].esgs[].preferredGroup`.
+- `annotations` (Map of String) The ESG annotations, keyed by annotation key. When configured, this map defines all annotations on the ESG. During apply, Terraform removes existing annotations whose keys are absent from the map. Set to `{}` to remove all annotations. To manage annotations individually, omit this attribute and use [mso_esg_annotation](/docs/providers/mso/r/esg_annotation.html) resources.
+    - **API**: `templates[].anps[].esgs[].tagAnnotations[]`, using `tagKey` and `tagValue`.
+    - **Validation**: Keys and values must be nonempty, and values cannot be null. Different keys can have the same value.
+- `contracts` (Set of Object) The contract relationships on the ESG. When configured, this set manages the full collection. Set to `[]` to remove every relationship. Omit this attribute to leave the collection unmanaged or use [mso_esg_contract resources](/docs/providers/mso/r/esg_contract.html).
+    - **API**: `templates[].anps[].esgs[].contractRelationships[]`.
+    - `name` (String) The name of the referenced contract. Required.
+    - `schema_id` (String) The ID of the schema containing the contract. Defaults to the ESG's schema.
+    - `template_name` (String) The name of the template containing the contract. Defaults to the ESG's template.
+    - `type` (String) The relationship of the ESG to the contract. Required. Valid values are `consumer` and `provider`.
+- `intra_esg_contracts` (Set of Object) The contracts associated with intra-ESG communication. When configured, this set manages the full collection. Set to `[]` to remove every association. Omit this attribute to leave the collection unmanaged or use [mso_esg_intra_esg_contract resources](/docs/providers/mso/r/esg_intra_esg_contract.html).
+    - **API**: `templates[].anps[].esgs[].intraEsgContracts[]`.
+    - `name` (String) The name of the referenced contract. Required.
+    - `schema_id` (String) The ID of the schema containing the contract. Defaults to the ESG's schema.
+    - `template_name` (String) The name of the template containing the contract. Defaults to the ESG's template.
+- `vrf` (Object) The VRF associated with the ESG. Required when creating or replacing the ESG. Omit this object on in-place updates to retain the current association.
+    - **API**: `templates[].anps[].esgs[].vrfRef`.
+    - `name` (String) The name of the referenced VRF. Required and nonempty whenever the `vrf` object is configured.
+    - `schema_id` (String) The ID of the schema containing the referenced VRF. Defaults to the ESG's `schema_id` on create. Omit to retain the current VRF schema on update. When set, the value must be nonempty.
+    - `template_name` (String) The name of the schema template containing the referenced VRF. Defaults to the ESG's `template_name` on create. Omit to retain the current VRF template on update. When set, the value must be nonempty.
+- `deployment_immediacy` (String) The deployment immediacy of the ESG.
+    - **API**: `templates[].anps[].esgs[].deploymentImmediacy`.
+    - **Valid values**: `immediate`, `lazy`.
+
+### Read-Only
+
+- `id` (String, provider generated) The stable Terraform ID composed of the schema ID, template name, ANP name, and ESG name.
+
+## Importing
+
+Import by schema ID, template name, ANP name, and ESG name:
+
+```shell
+terraform import mso_esg.example '<schema_id>/<template_name>/<anp_name>/<esg_name>'
+```
+
+Terraform 1.12 and later can also import with the managed resource identity:
+
+```terraform
+import {
+  to = mso_esg.example
+  identity = {
+    schema_id     = "<schema_id>"
+    template_name = "<template_name>"
+    anp_name      = "<anp_name>"
+    name          = "<esg_name>"
+  }
+}
+```
+
+## References
+
+### Related Terraform Objects
+
+- [mso_esg_annotation resource](/docs/providers/mso/r/esg_annotation.html)
+- [mso_esg_contract resource](/docs/providers/mso/r/esg_contract.html)
+- [mso_esg_intra_esg_contract resource](/docs/providers/mso/r/esg_intra_esg_contract.html)
+- [mso_esg data source](/docs/providers/mso/d/esg.html)
+- [mso_schema_template_anp resource](/docs/providers/mso/r/schema_template_anp.html)
+- [mso_schema_template_vrf resource](/docs/providers/mso/r/schema_template_vrf.html)
+
+### External Documentation
+
+- [Nexus Dashboard Endpoint Security Groups for ACI guide](https://www.cisco.com/c/en/us/td/docs/dcn/nd/4x/articles-411/esg-aci-multi-site.html)
+- [NDO API reference](https://developer.cisco.com/docs/nexus-dashboard/latest/api-reference-orchestration-api-orchestration-api-overview/)
