@@ -168,7 +168,7 @@ func netflowExporterSitePayload(d *schema.ResourceData) map[string]interface{} {
 		"ref":             d.Get("netflow_exporter_uuid").(string),
 		"destinationPort": d.Get("destination_port").(string),
 		"destinationIP":   d.Get("destination_ip").(string),
-		"dscp":            d.Get("dscp").(string),
+		"dscp":            convertValueWithMap(d.Get("dscp").(string), targetDscpMap),
 		"versionFormat":   "v9",
 	}
 
@@ -395,7 +395,7 @@ func setNetflowExporterSiteData(d *schema.ResourceData, response *container.Cont
 	d.Set("source_ip_address_type", models.StripQuotes(response.S("srcIPType").String()))
 	d.Set("destination_port", models.StripQuotes(response.S("destinationPort").String()))
 	d.Set("destination_ip", models.StripQuotes(response.S("destinationIP").String()))
-	d.Set("dscp", models.StripQuotes(response.S("dscp").String()))
+	d.Set("dscp", convertValueWithMap(models.StripQuotes(response.S("dscp").String()), targetDscpMap))
 	if response.Exists("srcIP") {
 		d.Set("source_ip", models.StripQuotes(response.S("srcIP").String()))
 	} else {
