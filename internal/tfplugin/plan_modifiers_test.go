@@ -5,9 +5,59 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
+
+func TestRequireObjectOnCreate(t *testing.T) {
+	resourceType := tftypes.Object{AttributeTypes: map[string]tftypes.Type{}}
+	absent := tftypes.NewValue(resourceType, nil)
+	present := tftypes.NewValue(resourceType, map[string]tftypes.Value{})
+	objectType := map[string]attr.Type{"name": types.StringType}
+	omitted := types.ObjectNull(objectType)
+	configured := types.ObjectValueMust(objectType, map[string]attr.Value{"name": types.StringValue("example")})
+	unknown := types.ObjectUnknown(objectType)
+	attributePath := path.Root("reference")
+	missing := diag.Diagnostics{diag.NewAttributeErrorDiagnostic(
+		attributePath,
+		"Missing Required Attribute",
+		"Set this attribute when creating or replacing the resource.",
+	)}
+
+	for _, test := range []struct {
+		name        string
+		state, plan tftypes.Value
+		config      types.Object
+		want        diag.Diagnostics
+	}{
+		{name: "create with omitted object", state: absent, plan: present, config: omitted, want: missing},
+		{name: "create with configured object", state: absent, plan: present, config: configured},
+		{name: "create with unknown object", state: absent, plan: present, config: unknown},
+		{name: "update with omitted object", state: present, plan: present, config: omitted},
+		{name: "destroy without configuration", state: present, plan: absent, config: omitted},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response := &planmodifier.ObjectResponse{PlanValue: unknown}
+			RequireObjectOnCreate().PlanModifyObject(t.Context(), planmodifier.ObjectRequest{
+				Path:        attributePath,
+				State:       tfsdk.State{Raw: test.state},
+				Plan:        tfsdk.Plan{Raw: test.plan},
+				ConfigValue: test.config,
+				PlanValue:   unknown,
+			}, response)
+			if !response.Diagnostics.Equal(test.want) {
+				t.Fatalf("diagnostics: got %v, want %v", response.Diagnostics, test.want)
+			}
+			if !response.PlanValue.Equal(unknown) {
+				t.Fatalf("expected the plan value to remain unknown, got %v", response.PlanValue)
+			}
+		})
+	}
+}
 
 func TestUseConfiguredDisabledObject(t *testing.T) {
 	attributeTypes := map[string]attr.Type{
