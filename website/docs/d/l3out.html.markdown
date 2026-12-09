@@ -39,7 +39,7 @@ The full example also creates route-map contexts and separate match-rule and set
 ### Required
 
 - `template_id` (String) The UUID of the L3Out template to read.
-    - **API**: template `templateId`, request path `{template_id}`.
+    - **API**: `templateId`.
 - `name` (String) The name of the L3Out to select within that template.
     - **API**: `l3outTemplate.l3outs[].name`.
 
@@ -104,12 +104,68 @@ None.
 - `annotations` (Map of String) The L3Out annotations keyed by annotation key.
     - **API**: `l3outTemplate.l3outs[].tagAnnotations[]`, using `tagKey` and `tagValue`.
 
+- `node_groups` (Map of Object) Node group policies keyed by name. Authentication keys cannot be read from NDO and are not exposed by this data source.
+    - **API**: `l3outTemplate.l3outs[].nodeGroups[]`.
+    - `description` (String) The node group description.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].description`.
+    - `node_routing_policy_uuid` (String) The referenced tenant node routing policy UUID.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].nodeRoutingPolicyRef`.
+    - `target_dscp` (String) The node group DSCP level.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].targetDscp`.
+    - `bfd_multi_hop` (Object) The multi-hop BFD authentication settings.
+        - **API**: `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop`.
+        - `enabled` (Boolean) Whether the multi-hop BFD authentication settings object exists in NDO.
+            - **API**: Presence of `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop`.
+        - `authentication_enabled` (Boolean) Whether BFD authentication is enabled.
+            - **API**: `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop.authEnabled`.
+        - `key_id` (Number) The BFD authentication key ID.
+            - **API**: `l3outTemplate.l3outs[].nodeGroups[].bfdMultiHop.keyID`.
+
+- `interface_groups` (Map of Object) Interface group policies keyed by name. Authentication keys cannot be read from NDO and are not exposed by this data source.
+    - **API**: `l3outTemplate.l3outs[].interfaceGroups[]`.
+    - `description` (String) Description of the interface group policy.
+        - **API**: `l3outTemplate.l3outs[].interfaceGroups[].description`.
+    - `interface_routing_policy_uuid` (String) UUID of the tenant interface routing policy.
+        - **API**: `l3outTemplate.l3outs[].interfaceGroups[].interfaceRoutingPolicyRef`.
+    - `custom_qos_policy_uuid` (String) UUID of the tenant custom QoS policy.
+        - **API**: `l3outTemplate.l3outs[].interfaceGroups[].qosRef`.
+    - `qos_priority` (String) QoS priority of the interface group.
+        - **API**: `l3outTemplate.l3outs[].interfaceGroups[].qosPriority`.
+    - `netflow_monitor_uuids` (Map of String) NetFlow monitor UUIDs keyed by traffic type.
+        - **API**: `l3outTemplate.l3outs[].interfaceGroups[].netFlowMonitorRefs`.
+    - `bfd` (Object) Single-hop BFD authentication settings of the interface group.
+        - **API**: `l3outTemplate.l3outs[].interfaceGroups[].bfd`.
+        - `enabled` (Boolean) Whether the single-hop BFD authentication settings object is configured in NDO.
+            - **API**: Presence of `l3outTemplate.l3outs[].interfaceGroups[].bfd`.
+        - `authentication_enabled` (Boolean) Whether BFD authentication is enabled.
+            - **API**: `l3outTemplate.l3outs[].interfaceGroups[].bfd.authEnabled`.
+        - `key_id` (Number) Authentication key ID.
+            - **API**: `l3outTemplate.l3outs[].interfaceGroups[].bfd.keyID`.
+    - `bfd_multi_hop` (Object) Multi-hop BFD authentication settings of the interface group.
+        - **API**: `l3outTemplate.l3outs[].interfaceGroups[].bfdMultiHop`.
+        - `enabled` (Boolean) Whether the multi-hop BFD authentication settings object is configured in NDO.
+            - **API**: Presence of `l3outTemplate.l3outs[].interfaceGroups[].bfdMultiHop`.
+        - `authentication_enabled` (Boolean) Whether BFD authentication is enabled.
+            - **API**: `l3outTemplate.l3outs[].interfaceGroups[].bfdMultiHop.authEnabled`.
+        - `key_id` (Number) Authentication key ID.
+            - **API**: `l3outTemplate.l3outs[].interfaceGroups[].bfdMultiHop.keyID`.
+    - `ospf` (Object) OSPF authentication settings of the interface group.
+        - **API**: `l3outTemplate.l3outs[].interfaceGroups[].ospf`.
+        - `enabled` (Boolean) Whether the OSPF authentication settings object is configured in NDO.
+            - **API**: Presence of `l3outTemplate.l3outs[].interfaceGroups[].ospf`.
+        - `authentication_type` (String) OSPF authentication mode.
+            - **API**: `l3outTemplate.l3outs[].interfaceGroups[].ospf.authType`.
+        - `key_id` (Number) Authentication key ID.
+            - **API**: `l3outTemplate.l3outs[].interfaceGroups[].ospf.keyID`.
+
 ## References
 
 ### Related Terraform Objects
 
 - [mso_l3out_annotation data source](/docs/providers/mso/d/l3out_annotation.html)
+- [mso_l3out_node_group_policy data source](/docs/providers/mso/d/l3out_node_group_policy.html)
 - [mso_l3out resource](/docs/providers/mso/r/l3out.html)
+- [mso_l3out_interface_group_policy data source](/docs/providers/mso/d/l3out_interface_group_policy.html)
 
 ### External Documentation
 

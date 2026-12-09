@@ -3387,3 +3387,1209 @@ resource "mso_l3out" "test" {
 }
 `, testAccMSOL3OutPrerequisites(siteName, l3outName), annotations)
 }
+
+func TestAccMSOL3OutNodeGroups(t *testing.T) {
+	siteName := testAccSiteName()
+	l3outName := testAccResourceName("terraform_l3out_node_map")
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "4.3")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Create named node groups with empty settings and an empty BFD object")
+				},
+				Config: testAccMSOL3OutNodeGroupsCreateConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.%", "2"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.bfd_multi_hop.enabled", "false"),
+					resource.TestCheckResourceAttr("data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.enabled", "false"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Configure an inline node group and expose it through the parent data source")
+				},
+				Config: testAccMSOL3OutNodeGroupsConfiguredConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"node_groups.edge.bfd_multi_hop.key",
+						"inline-node-key",
+					),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.nodes",
+						"node_groups.edge.bfd_multi_hop.key_id",
+						"7",
+					),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.key"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Resolve an entire inline node-group map from a computed expression")
+				},
+				Config: testAccMSOL3OutNodeGroupsComputedConfig(siteName, l3outName),
+				Check: resource.TestCheckResourceAttr(
+					"mso_l3out.test",
+					"node_groups.edge.bfd_multi_hop.key",
+					"computed-map-key",
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Update an inline BFD key ID while preserving omitted node-group settings")
+				},
+				Config: testAccMSOL3OutNodeGroupsKeyIDUpdateConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.%", "2"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.description", "computed node group"),
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test", "node_groups.edge.node_routing_policy_uuid",
+						"mso_tenant_policies_l3out_node_routing_policy.first", "uuid",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.target_dscp", "cs5"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.bfd_multi_hop.enabled", "true"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test", "node_groups.edge.bfd_multi_hop.authentication_enabled", "true",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.bfd_multi_hop.key_id", "12"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test", "node_groups.edge.bfd_multi_hop.key", "computed-map-key",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.keep.description", ""),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.keep.bfd_multi_hop.enabled", "false"),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.nodes", "node_groups.edge.description", "computed node group",
+					),
+					resource.TestCheckResourceAttrPair(
+						"data.mso_l3out.nodes", "node_groups.edge.node_routing_policy_uuid",
+						"mso_tenant_policies_l3out_node_routing_policy.first", "uuid",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.nodes", "node_groups.edge.target_dscp", "cs5"),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.authentication_enabled", "true",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.key_id", "12"),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.key"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Update an inline description while preserving the omitted BFD object")
+				},
+				Config: testAccMSOL3OutNodeGroupsDescriptionUpdateConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.%", "2"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test", "node_groups.edge.description", "updated inline node group",
+					),
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test", "node_groups.edge.node_routing_policy_uuid",
+						"mso_tenant_policies_l3out_node_routing_policy.first", "uuid",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.target_dscp", "cs5"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.bfd_multi_hop.enabled", "true"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test", "node_groups.edge.bfd_multi_hop.authentication_enabled", "true",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.bfd_multi_hop.key_id", "12"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test", "node_groups.edge.bfd_multi_hop.key", "computed-map-key",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.keep.description", ""),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.keep.bfd_multi_hop.enabled", "false"),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.nodes", "node_groups.edge.description", "updated inline node group",
+					),
+					resource.TestCheckResourceAttrPair(
+						"data.mso_l3out.nodes", "node_groups.edge.node_routing_policy_uuid",
+						"mso_tenant_policies_l3out_node_routing_policy.first", "uuid",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.nodes", "node_groups.edge.target_dscp", "cs5"),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.authentication_enabled", "true",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.key_id", "12"),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.key"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Import the parent L3Out with an authenticated inline node group")
+				},
+				ResourceName:            "mso_l3out.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"node_groups.edge.bfd_multi_hop.key"},
+				ImportStateCheck: func(states []*terraform.InstanceState) error {
+					if len(states) != 1 {
+						return fmt.Errorf("expected one imported L3Out, got %d", len(states))
+					}
+					if _, exists := states[0].Attributes["node_groups.edge.bfd_multi_hop.key"]; exists {
+						return fmt.Errorf("import recovered an inline node-group authentication secret")
+					}
+					return nil
+				},
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Preserve an omitted node-group map during an unrelated parent update")
+				},
+				Config: testAccMSOL3OutNodeGroupsOmittedConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.%", "2"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test", "node_groups.edge.description", "updated inline node group",
+					),
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test", "node_groups.edge.node_routing_policy_uuid",
+						"mso_tenant_policies_l3out_node_routing_policy.first", "uuid",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.target_dscp", "cs5"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.bfd_multi_hop.enabled", "true"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test", "node_groups.edge.bfd_multi_hop.authentication_enabled", "true",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.edge.bfd_multi_hop.key_id", "12"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test", "node_groups.edge.bfd_multi_hop.key", "computed-map-key",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.keep.description", ""),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.keep.bfd_multi_hop.enabled", "false"),
+					resource.TestCheckResourceAttr("data.mso_l3out.nodes", "node_groups.%", "2"),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.nodes", "node_groups.edge.description", "updated inline node group",
+					),
+					resource.TestCheckResourceAttrPair(
+						"data.mso_l3out.nodes", "node_groups.edge.node_routing_policy_uuid",
+						"mso_tenant_policies_l3out_node_routing_policy.first", "uuid",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.nodes", "node_groups.edge.target_dscp", "cs5"),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.authentication_enabled", "true",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.key_id", "12"),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.nodes", "node_groups.edge.bfd_multi_hop.key"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Update and append inline groups before removing old group indexes")
+				},
+				Config: testAccMSOL3OutNodeGroupsUpdateConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.%", "3"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.keep.description", "preserved group"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"node_groups.new_a.bfd_multi_hop.authentication_enabled",
+						"false",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.new_z.bfd_multi_hop.enabled", "true"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test", "node_groups.new_z.bfd_multi_hop.authentication_enabled", "false",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.nodes", "node_groups.new_a.bfd_multi_hop.enabled", "true"),
+					resource.TestCheckNoResourceAttr("mso_l3out.test", "node_groups.edge.description"),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Clear all inline node groups") },
+				Config:    testAccMSOL3OutNodeGroupsClearConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "node_groups.%", "0"),
+					resource.TestCheckResourceAttr("data.mso_l3out.nodes", "node_groups.%", "0"),
+				),
+			},
+		},
+	})
+}
+
+func testAccMSOL3OutNodeGroupsCreateConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutNodeGroupsConfig(siteName, l3outName, `node_groups = {
+  edge = { bfd_multi_hop = {} }
+  keep = {}
+}`, "")
+}
+
+func testAccMSOL3OutNodeGroupsConfiguredConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutNodeGroupsConfig(siteName, l3outName, fmt.Sprintf(`node_groups = {
+  edge = { %s }
+  keep = {}
+}`, testAccNodeGroupFullSettings("first", "inline-node-key")), `description = "configured inline groups"`)
+}
+
+func testAccMSOL3OutNodeGroupsComputedConfig(siteName, l3outName string) string {
+	return fmt.Sprintf(`%s
+resource "terraform_data" "node_groups" {
+  input = {
+    edge = {
+      description = "computed node group"
+      node_routing_policy_uuid = mso_tenant_policies_l3out_node_routing_policy.first.uuid
+      bfd_multi_hop = {
+        enabled                = true
+        authentication_enabled = true
+        key_id = 11
+        key = "computed-map-key"
+      }
+    }
+    keep = {}
+  }
+}
+`, testAccMSOL3OutNodeGroupsConfig(siteName, l3outName, "node_groups = terraform_data.node_groups.output", ""))
+}
+
+func testAccMSOL3OutNodeGroupsKeyIDUpdateConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutNodeGroupsConfig(siteName, l3outName, `node_groups = {
+  edge = { bfd_multi_hop = { enabled = true, key_id = 12 } }
+  keep = {}
+}`, "")
+}
+
+func testAccMSOL3OutNodeGroupsDescriptionUpdateConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutNodeGroupsConfig(siteName, l3outName, `node_groups = {
+  edge = { description = "updated inline node group" }
+  keep = {}
+}`, "")
+}
+
+func testAccMSOL3OutNodeGroupsOmittedConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutNodeGroupsConfig(
+		siteName,
+		l3outName,
+		"",
+		`description = "parent-only update"`,
+	)
+}
+
+func testAccMSOL3OutNodeGroupsUpdateConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutNodeGroupsConfig(siteName, l3outName, `node_groups = {
+  keep = { description = "preserved group" }
+  new_a = { bfd_multi_hop = { enabled = true, authentication_enabled = false } }
+  new_z = { bfd_multi_hop = { enabled = true } }
+}`, "")
+}
+
+func testAccMSOL3OutNodeGroupsClearConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutNodeGroupsConfig(siteName, l3outName, "node_groups = {}", "")
+}
+
+func testAccMSOL3OutNodeGroupsConfig(siteName, l3outName, groups, extra string) string {
+	return fmt.Sprintf(`%s
+resource "mso_l3out" "test" {
+  template_id = mso_template.l3out_test.id
+  name = local.l3out_name
+  vrf_uuid = mso_schema_template_vrf.l3out_test_vrf_1.uuid
+  l3_domain = mso_fabric_policies_l3_domain.l3out_test_domain_1.name
+  bgp = { enabled = true }
+  # Keep policy teardown ordered when later steps omit preserved UUID references.
+  depends_on = [
+    mso_tenant_policies_l3out_node_routing_policy.first,
+    mso_tenant_policies_l3out_node_routing_policy.second,
+  ]
+  %s
+  %s
+}
+data "mso_l3out" "nodes" {
+  template_id = mso_l3out.test.template_id
+  name = mso_l3out.test.name
+}
+`, testAccMSOL3OutNodeGroupPrerequisites(siteName, l3outName), groups, extra)
+}
+
+func TestAccMSOL3OutInterfaceGroups(t *testing.T) {
+	siteName := testAccSiteName()
+	l3outName := testAccResourceName("terraform_l3out_interface_groups")
+	var templateID string
+	var l3outUUID string
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "4.3")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create L3Out with four interface groups") },
+				Config:    testAccMSOL3OutInterfaceGroupsCreateConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCaptureResourceIdentifiers("mso_l3out.test", &templateID, &l3outUUID),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.%", "4"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.bfd.key_id", "20"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.bfd_multi_hop.key_id",
+						"30",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.bfd.key", "bfd-secret"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.bfd_multi_hop.key",
+						"multi-hop-secret",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.ospf.key", "ospf-secret"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.ospf.authentication_type",
+						"md5",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.backup.description",
+						"backup group",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.middle.description",
+						"middle group",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.tail.description", "tail group"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Update interface group attributes while retaining authentication keys")
+				},
+				Config: testAccMSOL3OutInterfaceGroupsUpdateConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.bfd.key_id", "21"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.bfd_multi_hop.key_id",
+						"31",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.bfd.key", "bfd-secret"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.bfd_multi_hop.key",
+						"multi-hop-secret",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.ospf.key", "ospf-secret"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.ospf.authentication_type",
+						"simple",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.backup.description",
+						"updated backup",
+					),
+					testAccCheckL3OutInterfaceGroupOrder(
+						&templateID,
+						&l3outUUID,
+						[]string{"backup", "edge", "middle", "tail"},
+					),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Preserve omitted keys in configured inline authentication objects")
+				},
+				Config: testAccMSOL3OutInterfaceGroupsPartialAuthenticationConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.bfd.key", "bfd-secret"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.bfd_multi_hop.key",
+						"multi-hop-secret",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.ospf.key", "ospf-secret"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Rotate inline credentials while preserving omitted authentication modes and IDs")
+				},
+				Config: testAccMSOL3OutInterfaceGroupsModesOmittedConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.bfd.key", "bfd-mode-omitted"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.bfd.key_id", "21"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.ospf.key", "ospf-mode-key"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Update and add interface groups while removing two nonadjacent groups")
+				},
+				Config: testAccMSOL3OutInterfaceGroupsMixedPatchConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.%", "3"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.description",
+						"edge group after mixed patch",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.tail.description",
+						"tail group after mixed patch",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.new.description", "new group"),
+					testAccCheckL3OutInterfaceGroups(&templateID, &l3outUUID, map[string]string{
+						"edge": "edge group after mixed patch",
+						"new":  "new group",
+						"tail": "tail group after mixed patch",
+					}),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Retain one interface group") },
+				Config:    testAccMSOL3OutInterfaceGroupsRemoveOneConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.%", "1"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.bfd.key_id", "21"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.bfd_multi_hop.key_id",
+						"31",
+					),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Clear all L3Out interface groups") },
+				Config:    testAccMSOL3OutInterfaceGroupsEmptyConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.%", "0"),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Add interface groups after clearing the collection") },
+				Config:    testAccMSOL3OutInterfaceGroupsCreateConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.%", "4"),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Omit configured interface groups during an unrelated update")
+				},
+				Config: testAccMSOL3OutInterfaceGroupsOmittedConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "description", "interface groups omitted"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.%", "4"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.bfd_multi_hop.key_id",
+						"30",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.bfd_multi_hop.key",
+						"multi-hop-secret",
+					),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Manage an interface group without optional settings") },
+				Config:    testAccMSOL3OutInterfaceGroupsEmptyGroupConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.%", "1"),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.empty.bfd.enabled", "false"),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.empty.bfd_multi_hop.enabled",
+						"false",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.empty.ospf.enabled", "false"),
+				),
+			},
+			{
+				PreConfig:    func() { fmt.Println("Test: Import L3Out with an interface group") },
+				Config:       testAccMSOL3OutInterfaceGroupsEmptyGroupConfig(siteName, l3outName),
+				ResourceName: "mso_l3out.test",
+				ImportState:  true,
+				ImportStateIdFunc: func(state *terraform.State) (string, error) {
+					l3out, ok := state.RootModule().Resources["mso_l3out.test"]
+					if !ok {
+						return "", fmt.Errorf("mso_l3out.test not found in Terraform state")
+					}
+					return l3out.Primary.Attributes["id"], nil
+				},
+				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
+func testAccCheckL3OutInterfaceGroupOrder(templateID, l3outUUID *string, expected []string) resource.TestCheckFunc {
+	return func(_ *terraform.State) error {
+		template, err := ndoapi.GetTemplate(testAccAPIClient(), *templateID)
+		if err != nil {
+			return err
+		}
+		l3out, err := template.FindRequired(models.NewL3OutPath(*l3outUUID, ""))
+		if err != nil {
+			return err
+		}
+		groups, _, err := ndoapi.ListField(l3out.Object, "interfaceGroups", ndoapi.RequiredField)
+		if err != nil {
+			return err
+		}
+		if len(groups) != len(expected) {
+			return fmt.Errorf(
+				"unexpected number of remote interface groups: got %d, want %d",
+				len(groups),
+				len(expected),
+			)
+		}
+		for index, item := range groups {
+			group, ok := item.(map[string]any)
+			if !ok {
+				return fmt.Errorf("NDO interfaceGroups[%d] has unexpected type %T", index, item)
+			}
+			name, _, err := ndoapi.StringField(group, "name", ndoapi.RequiredNonEmptyField)
+			if err != nil {
+				return fmt.Errorf("NDO interfaceGroups[%d]: %w", index, err)
+			}
+			if name != expected[index] {
+				return fmt.Errorf(
+					"unexpected remote interface group at index %d: got %q, want %q",
+					index,
+					name,
+					expected[index],
+				)
+			}
+		}
+		return nil
+	}
+}
+
+func testAccMSOL3OutInterfaceGroupsBaseConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s", testAccMSOL3OutPrerequisites(siteName, l3outName), `
+resource "mso_l3out" "test" {
+  template_id = mso_template.l3out_test.id
+  name        = local.l3out_name
+  vrf_uuid    = mso_schema_template_vrf.l3out_test_vrf_1.uuid
+  bgp = {
+    enabled = true
+  }
+  ospf = {
+    enabled   = true
+    area_id   = "0.0.0.7"
+    area_type = "regular"
+  }
+`)
+}
+
+func testAccMSOL3OutInterfaceGroupsCreateConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupsBaseConfig(siteName, l3outName), `
+  interface_groups = {
+    edge = {
+      description = "edge group"
+      bfd = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 20
+        key                    = "bfd-secret"
+      }
+      bfd_multi_hop = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 30
+        key                    = "multi-hop-secret"
+      }
+      ospf = {
+        enabled             = true
+        authentication_type = "md5"
+        key_id              = 10
+        key                 = "ospf-secret"
+      }
+    }
+    backup = {
+      description = "backup group"
+    }
+    middle = {
+      description = "middle group"
+    }
+    tail = {
+      description = "tail group"
+    }
+  }
+}
+`)
+}
+
+func testAccMSOL3OutInterfaceGroupsUpdateConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupsBaseConfig(siteName, l3outName), `
+  interface_groups = {
+    edge = {
+      description = "edge group"
+      bfd = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 21
+        key                    = "bfd-secret"
+      }
+      bfd_multi_hop = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 31
+        key                    = "multi-hop-secret"
+      }
+      ospf = {
+        enabled             = true
+        authentication_type = "simple"
+        key_id              = 10
+        key                 = "ospf-secret"
+      }
+    }
+    backup = {
+      description = "updated backup"
+    }
+    middle = {
+      description = "middle group"
+    }
+    tail = {
+      description = "tail group"
+    }
+  }
+}
+`)
+}
+
+func testAccMSOL3OutInterfaceGroupsMixedPatchConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupsBaseConfig(siteName, l3outName), `
+  interface_groups = {
+    edge = {
+      description = "edge group after mixed patch"
+      bfd = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 21
+        key                    = "bfd-secret"
+      }
+      bfd_multi_hop = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 31
+        key                    = "multi-hop-secret"
+      }
+      ospf = {
+        enabled             = true
+        authentication_type = "simple"
+        key_id              = 10
+        key                 = "ospf-secret"
+      }
+    }
+    new = {
+      description = "new group"
+    }
+    tail = {
+      description = "tail group after mixed patch"
+    }
+  }
+}
+`)
+}
+
+func testAccMSOL3OutInterfaceGroupsRemoveOneConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupsBaseConfig(siteName, l3outName), `
+  interface_groups = {
+    edge = {
+      description = "edge group"
+      bfd = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 21
+        key                    = "bfd-secret"
+      }
+      bfd_multi_hop = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 31
+        key                    = "multi-hop-secret"
+      }
+      ospf = {
+        enabled             = true
+        authentication_type = "simple"
+        key_id              = 10
+        key                 = "ospf-secret"
+      }
+    }
+  }
+}
+`)
+}
+
+func testAccMSOL3OutInterfaceGroupsEmptyConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupsBaseConfig(siteName, l3outName), `
+  interface_groups = {}
+}
+`)
+}
+
+func testAccMSOL3OutInterfaceGroupsEmptyGroupConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupsBaseConfig(siteName, l3outName), `
+  interface_groups = {
+    empty = {}
+  }
+}
+`)
+}
+
+func testAccMSOL3OutInterfaceGroupsOmittedConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupsBaseConfig(siteName, l3outName), `
+  description = "interface groups omitted"
+}
+`)
+}
+
+func TestAccMSOL3OutInterfaceGroupReferences(t *testing.T) {
+	siteName := testAccSiteName()
+	l3outName := testAccResourceName("terraform_l3out_group_refs")
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "5.1")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Configure L3Out interface group tenant references and four NetFlow types")
+				},
+				Config: testAccMSOL3OutInterfaceGroupAllReferencesConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test",
+						"interface_groups.edge.interface_routing_policy_uuid",
+						"mso_tenant_policies_l3out_interface_routing_policy.routing",
+						"uuid",
+					),
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test",
+						"interface_groups.edge.custom_qos_policy_uuid",
+						"mso_tenant_policies_custom_qos_policy.qos",
+						"uuid",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.netflow_monitor_uuids.%",
+						"4",
+					),
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test",
+						"interface_groups.edge.netflow_monitor_uuids.ipv4",
+						"mso_tenant_policies_netflow_monitor.ipv4",
+						"uuid",
+					),
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test",
+						"interface_groups.edge.netflow_monitor_uuids.ipv6",
+						"mso_tenant_policies_netflow_monitor.ipv6",
+						"uuid",
+					),
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test",
+						"interface_groups.edge.netflow_monitor_uuids.ce",
+						"mso_tenant_policies_netflow_monitor.ce",
+						"uuid",
+					),
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test",
+						"interface_groups.edge.netflow_monitor_uuids.unspecified",
+						"mso_tenant_policies_netflow_monitor.unspecified",
+						"uuid",
+					),
+					resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.edge.qos_priority", "level6"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Replace interface group NetFlow map with two references")
+				},
+				Config: testAccMSOL3OutInterfaceGroupTwoReferencesConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.netflow_monitor_uuids.%",
+						"2",
+					),
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test",
+						"interface_groups.edge.netflow_monitor_uuids.ipv4",
+						"mso_tenant_policies_netflow_monitor.ipv4",
+						"uuid",
+					),
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test",
+						"interface_groups.edge.netflow_monitor_uuids.ce",
+						"mso_tenant_policies_netflow_monitor.ce",
+						"uuid",
+					),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Clear parent interface group tenant references and NetFlow monitors")
+				},
+				Config: testAccMSOL3OutInterfaceGroupClearReferencesConfig(siteName, l3outName),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.interface_routing_policy_uuid",
+						"",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.custom_qos_policy_uuid",
+						"",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.qos_priority",
+						"unspecified",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.netflow_monitor_uuids.%",
+						"0",
+					),
+				),
+			},
+		},
+	})
+}
+
+func testAccMSOL3OutInterfaceGroupReferenceBaseConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s%s", testAccMSOL3OutPrerequisites(
+		siteName,
+		l3outName,
+	), testAccMSOL3OutInterfaceGroupPolicyTenantReferencesConfig(), `
+resource "mso_l3out" "test" {
+  template_id = mso_template.l3out_test.id
+  name        = local.l3out_name
+  vrf_uuid    = mso_schema_template_vrf.l3out_test_vrf_1.uuid
+  # Keep tenant policies until the L3Out and any preserved associations are removed.
+  depends_on = [
+    mso_tenant_policies_l3out_interface_routing_policy.routing,
+    mso_tenant_policies_l3out_interface_routing_policy.routing_alt,
+    mso_tenant_policies_custom_qos_policy.qos,
+    mso_tenant_policies_custom_qos_policy.qos_alt,
+    mso_tenant_policies_netflow_monitor.ipv4,
+    mso_tenant_policies_netflow_monitor.ipv6,
+    mso_tenant_policies_netflow_monitor.ce,
+    mso_tenant_policies_netflow_monitor.unspecified,
+  ]
+  interface_groups = {
+    edge = {
+      interface_routing_policy_uuid = mso_tenant_policies_l3out_interface_routing_policy.routing.uuid
+      custom_qos_policy_uuid        = mso_tenant_policies_custom_qos_policy.qos.uuid
+      qos_priority                  = "level6"
+`)
+}
+
+func testAccMSOL3OutInterfaceGroupAllReferencesConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupReferenceBaseConfig(siteName, l3outName), `
+      netflow_monitor_uuids = {
+        ipv4        = mso_tenant_policies_netflow_monitor.ipv4.uuid
+        ipv6        = mso_tenant_policies_netflow_monitor.ipv6.uuid
+        ce          = mso_tenant_policies_netflow_monitor.ce.uuid
+        unspecified = mso_tenant_policies_netflow_monitor.unspecified.uuid
+      }
+    }
+  }
+}
+`)
+}
+
+func testAccMSOL3OutInterfaceGroupTwoReferencesConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupReferenceBaseConfig(siteName, l3outName), `
+      netflow_monitor_uuids = {
+        ipv4 = mso_tenant_policies_netflow_monitor.ipv4.uuid
+        ce   = mso_tenant_policies_netflow_monitor.ce.uuid
+      }
+    }
+  }
+}
+`)
+}
+
+func testAccMSOL3OutInterfaceGroupClearReferencesConfig(siteName, l3outName string) string {
+	return fmt.Sprintf("%s%s%s", testAccMSOL3OutPrerequisites(
+		siteName,
+		l3outName,
+	), testAccMSOL3OutInterfaceGroupPolicyTenantReferencesConfig(), `
+resource "mso_l3out" "test" {
+  template_id = mso_template.l3out_test.id
+  name        = local.l3out_name
+  vrf_uuid    = mso_schema_template_vrf.l3out_test_vrf_1.uuid
+  # Keep tenant policies until the L3Out and any preserved associations are removed.
+  depends_on = [
+    mso_tenant_policies_l3out_interface_routing_policy.routing,
+    mso_tenant_policies_l3out_interface_routing_policy.routing_alt,
+    mso_tenant_policies_custom_qos_policy.qos,
+    mso_tenant_policies_custom_qos_policy.qos_alt,
+    mso_tenant_policies_netflow_monitor.ipv4,
+    mso_tenant_policies_netflow_monitor.ipv6,
+    mso_tenant_policies_netflow_monitor.ce,
+    mso_tenant_policies_netflow_monitor.unspecified,
+  ]
+  interface_groups = {
+    edge = {
+      interface_routing_policy_uuid = ""
+      custom_qos_policy_uuid        = ""
+      qos_priority                  = "unspecified"
+      netflow_monitor_uuids         = {}
+    }
+  }
+}
+`)
+}
+
+func testAccMSOL3OutInvalidInterfaceGroupEmptyNameConfig() string {
+	return `
+resource "mso_l3out" "test" {
+  template_id = "template"
+  name        = "test"
+  vrf_uuid    = "vrf"
+  interface_groups = {
+    "" = {}
+  }
+}
+`
+}
+
+func testAccMSOL3OutInvalidInterfaceGroupNullConfig() string {
+	return `
+resource "mso_l3out" "test" {
+  template_id = "template"
+  name        = "test"
+  vrf_uuid    = "vrf"
+  interface_groups = {
+    edge = null
+  }
+}
+`
+}
+
+func testAccMSOL3OutInvalidInterfaceGroupEmptyNetFlowUUIDConfig() string {
+	return `
+resource "mso_l3out" "test" {
+  template_id = "template"
+  name        = "test"
+  vrf_uuid    = "vrf"
+  interface_groups = {
+    edge = {
+      netflow_monitor_uuids = {
+        ipv4 = ""
+      }
+    }
+  }
+}
+`
+}
+
+func testAccMSOL3OutInvalidInterfaceGroupNullNetFlowUUIDConfig() string {
+	return `
+resource "mso_l3out" "test" {
+  template_id = "template"
+  name        = "test"
+  vrf_uuid    = "vrf"
+  interface_groups = {
+    edge = {
+      netflow_monitor_uuids = {
+        ipv4 = null
+      }
+    }
+  }
+}
+`
+}
+
+func testAccMSOL3OutInterfaceGroupsPartialAuthenticationConfig(siteName, l3outName string) string {
+	configuration := testAccMSOL3OutInterfaceGroupsUpdateConfig(siteName, l3outName)
+	return regexp.MustCompile(`(?m)^\s*key(?:_id)?\s*=.*\n`).ReplaceAllString(configuration, "")
+}
+
+func TestAccMSOL3OutInterfaceGroupsInvalid(t *testing.T) {
+	siteName := testAccSiteName()
+	l3outName := testAccResourceName("terraform_l3out_intf_guard")
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "4.3")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject an empty inline interface group name") },
+				Config:      testAccMSOL3OutInvalidInterfaceGroupEmptyNameConfig(),
+				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject a null inline interface group") },
+				Config:      testAccMSOL3OutInvalidInterfaceGroupNullConfig(),
+				ExpectError: regexp.MustCompile(`Null Map Value`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject an empty inline NetFlow monitor UUID") },
+				Config:      testAccMSOL3OutInvalidInterfaceGroupEmptyNetFlowUUIDConfig(),
+				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject a null inline NetFlow monitor UUID") },
+				Config:      testAccMSOL3OutInvalidInterfaceGroupNullNetFlowUUIDConfig(),
+				ExpectError: regexp.MustCompile(`Null Map Value`),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject credentials without a mode in a new L3Out inline group") },
+				Config:      testAccMSOL3OutInterfaceGroupsEffectiveAuthenticationConfig(siteName, l3outName, false),
+				ExpectError: regexp.MustCompile(`bfd.key and bfd.key_id require effective`),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Create inline groups before validating a new group addition") },
+				Config:    testAccMSOL3OutInterfaceGroupsCreateConfig(siteName, l3outName),
+			},
+			{
+				PreConfig:   func() { fmt.Println("Test: Reject credentials without a mode in a new inline group addition") },
+				Config:      testAccMSOL3OutInterfaceGroupsEffectiveAuthenticationConfig(siteName, l3outName, true),
+				ExpectError: regexp.MustCompile(`bfd.key and bfd.key_id require effective`),
+			},
+		},
+	})
+}
+
+func TestAccMSOL3OutInterfaceGroupsComputed(t *testing.T) {
+	siteName := testAccSiteName()
+	l3outName := testAccResourceName("terraform_l3out_intf_computed")
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			testAccProviderPreCheck(t)
+			testAccVersionCheck(t, "4.3")
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() { fmt.Println("Test: Create interface groups from a computed map") },
+				Config: testAccMSOL3OutInterfaceGroupsComputedConfig(
+					siteName,
+					l3outName,
+					"computed initial",
+					"computed-secret",
+					false,
+				),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.description",
+						"computed initial",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.bfd.key",
+						"computed-secret",
+					),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Update a computed group map and authentication key") },
+				Config: testAccMSOL3OutInterfaceGroupsComputedConfig(
+					siteName,
+					l3outName,
+					"computed updated",
+					"computed-rotated",
+					false,
+				),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.description",
+						"computed updated",
+					),
+					resource.TestCheckResourceAttr(
+						"mso_l3out.test",
+						"interface_groups.edge.bfd.key",
+						"computed-rotated",
+					),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Clear interface groups using a computed empty map") },
+				Config:    testAccMSOL3OutInterfaceGroupsComputedConfig(siteName, l3outName, "", "", true),
+				Check:     resource.TestCheckResourceAttr("mso_l3out.test", "interface_groups.%", "0"),
+			},
+		},
+	})
+}
+
+func testAccMSOL3OutInterfaceGroupsComputedConfig(siteName, l3outName, description, key string, clear bool) string {
+	input := "{}"
+	if !clear {
+		input = fmt.Sprintf(`{
+   edge = {
+    description = %q
+    bfd = {
+     enabled = true
+     authentication_enabled = true
+     key_id = 7
+     key = %q
+    }
+   }
+  }`, description, key)
+	}
+	return fmt.Sprintf(`%s
+ interface_groups = terraform_data.groups.output
+}
+resource "terraform_data" "groups" {
+ input = %s
+}
+`, testAccMSOL3OutInterfaceGroupsBaseConfig(siteName, l3outName), input)
+}
+
+func testAccMSOL3OutInterfaceGroupsModesOmittedConfig(siteName, l3outName string) string {
+	configuration := testAccMSOL3OutInterfaceGroupsUpdateConfig(siteName, l3outName)
+	configuration = regexp.MustCompile(`(?m)^\s*(?:authentication_(?:enabled|type)|key_id)\s*=.*\n`).ReplaceAllString(configuration, "")
+	return strings.NewReplacer(
+		"bfd-secret", "bfd-mode-omitted", "multi-hop-secret", "mh-mode-omitted", "ospf-secret", "ospf-mode-key",
+	).Replace(configuration)
+}
+
+func testAccMSOL3OutInterfaceGroupsEffectiveAuthenticationConfig(siteName, l3outName string, existing bool) string {
+	entry := `invalid = { bfd = { enabled = true, key_id = 21 } }`
+	if existing {
+		return strings.Replace(testAccMSOL3OutInterfaceGroupsCreateConfig(siteName, l3outName), "interface_groups = {", fmt.Sprintf("interface_groups = {\n%s", entry), 1)
+	}
+	return fmt.Sprintf(`%s
+resource "mso_l3out" "test" {
+  template_id = mso_template.l3out_test.id
+  name = local.l3out_name
+  vrf_uuid = mso_schema_template_vrf.l3out_test_vrf_1.uuid
+  interface_groups = { %s }
+}
+`, testAccMSOL3OutPrerequisites(siteName, l3outName), entry)
+}

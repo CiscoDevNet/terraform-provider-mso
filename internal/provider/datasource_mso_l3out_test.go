@@ -153,6 +153,46 @@ func TestAccMSOL3OutDataSource(t *testing.T) {
 				Check:     resource.TestCheckResourceAttr("data.mso_l3out.test", "annotations.%", "0"),
 			},
 			{
+				PreConfig: func() { fmt.Println("Test: Read inline interface groups through the L3Out data source") },
+				Config:    testAccMSOL3OutDataSourceInterfaceGroupsCreateConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrPair("data.mso_l3out.test", "uuid", "mso_l3out.test", "uuid"),
+					resource.TestCheckResourceAttr("data.mso_l3out.test", "interface_groups.%", "4"),
+					resource.TestCheckResourceAttr("data.mso_l3out.test", "interface_groups.edge.bfd.key_id", "20"),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.test", "interface_groups.edge.bfd_multi_hop.key_id", "30",
+					),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.test", "interface_groups.edge.ospf.authentication_type", "md5",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.test", "interface_groups.edge.ospf.key_id", "10"),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.test", "interface_groups.edge.bfd.key"),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.test", "interface_groups.edge.bfd_multi_hop.key"),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.test", "interface_groups.edge.ospf.key"),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Refresh the same data source after changing inline groups") },
+				Config:    testAccMSOL3OutDataSourceInterfaceGroupsUpdateConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("data.mso_l3out.test", "interface_groups.edge.bfd.key_id", "21"),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.test", "interface_groups.edge.bfd_multi_hop.key_id", "31",
+					),
+					resource.TestCheckResourceAttr(
+						"data.mso_l3out.test", "interface_groups.edge.ospf.authentication_type", "simple",
+					),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.test", "interface_groups.edge.bfd.key"),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.test", "interface_groups.edge.bfd_multi_hop.key"),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.test", "interface_groups.edge.ospf.key"),
+				),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Read the cleared inline interface group collection") },
+				Config:    testAccMSOL3OutDataSourceInterfaceGroupsClearConfig(siteName, l3outName),
+				Check:     resource.TestCheckResourceAttr("data.mso_l3out.test", "interface_groups.%", "0"),
+			},
+			{
 				PreConfig: func() { fmt.Println("Test: Refresh L3Out datasource with all route-map references") },
 				Config:    testAccMSOL3OutDataSourceRouteMapsConfig(siteName, l3outName),
 				Check: resource.ComposeAggregateTestCheckFunc(
@@ -363,4 +403,31 @@ data "mso_l3out" "test" {
   name        = mso_l3out.test.name
 }
 `, testAccMSOL3OutAnnotationsClearConfig(siteName, l3outName))
+}
+
+func testAccMSOL3OutDataSourceInterfaceGroupsCreateConfig(siteName, l3outName string) string {
+	return fmt.Sprintf(`%s
+data "mso_l3out" "test" {
+  template_id = mso_l3out.test.template_id
+  name        = mso_l3out.test.name
+}
+`, testAccMSOL3OutInterfaceGroupsCreateConfig(siteName, l3outName))
+}
+
+func testAccMSOL3OutDataSourceInterfaceGroupsUpdateConfig(siteName, l3outName string) string {
+	return fmt.Sprintf(`%s
+data "mso_l3out" "test" {
+  template_id = mso_l3out.test.template_id
+  name        = mso_l3out.test.name
+}
+`, testAccMSOL3OutInterfaceGroupsUpdateConfig(siteName, l3outName))
+}
+
+func testAccMSOL3OutDataSourceInterfaceGroupsClearConfig(siteName, l3outName string) string {
+	return fmt.Sprintf(`%s
+data "mso_l3out" "test" {
+  template_id = mso_l3out.test.template_id
+  name        = mso_l3out.test.name
+}
+`, testAccMSOL3OutInterfaceGroupsEmptyConfig(siteName, l3outName))
 }
