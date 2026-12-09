@@ -56,6 +56,16 @@ func TestAccMSOTenantPoliciesNetflowExporterSiteResource(t *testing.T) {
 				),
 			},
 			{
+				PreConfig: func() { fmt.Println("Test: Accept expedited_forwarding DSCP for NetFlow Exporter site") },
+				Config:    testAccMSOTenantPoliciesNetflowExporterSiteConfigCreateExpeditedForwarding(),
+				Check:     resource.TestCheckResourceAttr(resourceName, "dscp", "expedited_forwarding"),
+			},
+			{
+				PreConfig: func() { fmt.Println("Test: Accept voice_admit DSCP for NetFlow Exporter site") },
+				Config:    testAccMSOTenantPoliciesNetflowExporterSiteConfigCreateVoiceAdmit(),
+				Check:     resource.TestCheckResourceAttr(resourceName, "dscp", "voice_admit"),
+			},
+			{
 				PreConfig: func() {
 					fmt.Println("Test: Recreate NetFlow Exporter site configuration after out-of-band deletion")
 					if err := manuallyDeleteNetflowExporterSiteFromTemplate(
@@ -454,6 +464,42 @@ func testAccMSOTenantPoliciesNetflowExporterSiteConfigCreate() string {
 		destination_port       = "10"
 		destination_ip         = "10.0.0.15"
 		dscp                   = "cs1"
+
+		depends_on = [mso_schema_template_deploy_ndo.deploy, mso_template.template_tenant]
+	}
+`, testAccMSOTenantPoliciesNetflowExporterSiteBaseConfig(), siteDataSource)
+}
+
+func testAccMSOTenantPoliciesNetflowExporterSiteConfigCreateExpeditedForwarding() string {
+	siteDataSource := "data.mso_site." + msoTemplateSiteName1
+	return fmt.Sprintf(`%[1]s
+	resource "mso_tenant_policies_netflow_exporter_site" "netflow_exporter_site" {
+		template_id           = mso_tenant_policies_netflow_exporter.netflow_exporter.template_id
+		site_id               = %[2]s.id
+		netflow_exporter_uuid = mso_tenant_policies_netflow_exporter.netflow_exporter.uuid
+
+		source_ip_address_type = "inbandMgmtIP"
+		destination_port       = "10"
+		destination_ip         = "10.0.0.15"
+		dscp                   = "expedited_forwarding"
+
+		depends_on = [mso_schema_template_deploy_ndo.deploy, mso_template.template_tenant]
+	}
+`, testAccMSOTenantPoliciesNetflowExporterSiteBaseConfig(), siteDataSource)
+}
+
+func testAccMSOTenantPoliciesNetflowExporterSiteConfigCreateVoiceAdmit() string {
+	siteDataSource := "data.mso_site." + msoTemplateSiteName1
+	return fmt.Sprintf(`%[1]s
+	resource "mso_tenant_policies_netflow_exporter_site" "netflow_exporter_site" {
+		template_id           = mso_tenant_policies_netflow_exporter.netflow_exporter.template_id
+		site_id               = %[2]s.id
+		netflow_exporter_uuid = mso_tenant_policies_netflow_exporter.netflow_exporter.uuid
+
+		source_ip_address_type = "inbandMgmtIP"
+		destination_port       = "10"
+		destination_ip         = "10.0.0.15"
+		dscp                   = "voice_admit"
 
 		depends_on = [mso_schema_template_deploy_ndo.deploy, mso_template.template_tenant]
 	}
