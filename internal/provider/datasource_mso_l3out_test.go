@@ -22,6 +22,7 @@ func TestAccMSOL3OutDataSource(t *testing.T) {
 			{
 				PreConfig: func() { fmt.Println("Test: Reject L3Out datasource without a name") },
 				Config:    testAccMSOL3OutDataSourceMissingNameConfig(),
+				PlanOnly:  true,
 				ExpectError: regexp.MustCompile(
 					`Missing required argument`,
 				),

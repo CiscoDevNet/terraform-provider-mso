@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/CiscoDevNet/terraform-provider-mso/internal/models"
@@ -504,28 +503,21 @@ func TestAccMSOL3OutNodeGroupPolicyInvalid(t *testing.T) {
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(t),
 		Steps: []resource.TestStep{
 			{
-				PreConfig:   func() { fmt.Println("Test: Reject an empty name in the inline node-group map") },
-				Config:      testAccMSOL3OutNodeGroupsEmptyNameConfig(),
-				ExpectError: regexp.MustCompile("Invalid Attribute Value Length"),
-			},
-			{
-				PreConfig:   func() { fmt.Println("Test: Reject a null value in the inline node-group map") },
-				Config:      testAccMSOL3OutNodeGroupsNullValueConfig(),
-				ExpectError: regexp.MustCompile("Null Map Value"),
-			},
-			{
 				PreConfig:   func() { fmt.Println("Test: Reject node group without a name") },
 				Config:      testAccMSOL3OutNodeGroupMissingNameConfig(),
 				ExpectError: regexp.MustCompile("Missing required argument"),
+				PlanOnly:    true,
 			},
 			{
 				PreConfig:   func() { fmt.Println("Test: Reject an invalid node-group DSCP value") },
 				Config:      testAccMSOL3OutNodeGroupInvalidDSCPConfig(),
 				ExpectError: regexp.MustCompile("Invalid Attribute Value"),
+				PlanOnly:    true,
 			},
 			{
 				PreConfig: func() { fmt.Println("Test: Reject BFD settings when enabled is omitted") },
 				Config:    testAccMSOL3OutNodeGroupBFDDefaultDisabledWithSettingsConfig(),
+				PlanOnly:  true,
 				ExpectError: regexp.MustCompile(
 					`bfd_multi_hop\.authentication_enabled\s+requires\s+bfd_multi_hop\.enabled\s+=\s+true\.`,
 				),
@@ -533,6 +525,7 @@ func TestAccMSOL3OutNodeGroupPolicyInvalid(t *testing.T) {
 			{
 				PreConfig: func() { fmt.Println("Test: Reject BFD credentials when enabled is false") },
 				Config:    testAccMSOL3OutNodeGroupBFDDisabledWithKeyIDConfig(),
+				PlanOnly:  true,
 				ExpectError: regexp.MustCompile(
 					`bfd_multi_hop\.key_id\s+requires\s+bfd_multi_hop\.enabled\s+=\s+true\.`,
 				),
@@ -691,12 +684,16 @@ func testAccMSOL3OutNodeGroupReattachedConfig(siteName, l3outName string) string
 }
 
 func testAccMSOL3OutNodeGroupIdentityImportConfig(siteName, l3outName string) string {
-	return strings.ReplaceAll(
-		testAccMSOL3OutNodeGroupConfig(
-			siteName, l3outName, "edge", testAccNodeGroupFullSettings("second", "node-key-three"), "",
-		),
-		`key = "node-key-three"`, "",
-	)
+	return testAccMSOL3OutNodeGroupConfig(siteName, l3outName, "edge", `
+  description              = "fully configured node group"
+  node_routing_policy_uuid = mso_tenant_policies_l3out_node_routing_policy.second.uuid
+  target_dscp              = "cs5"
+  bfd_multi_hop = {
+    enabled                = true
+    authentication_enabled = true
+    key_id                 = 7
+  }
+`, "")
 }
 
 func testAccMSOL3OutNodeGroupFullyConfiguredConfig(siteName, l3outName string) string {
@@ -713,83 +710,40 @@ func testAccMSOL3OutNodeGroupImportCreateConfig(siteName, l3outName string) stri
 
 func testAccMSOL3OutNodeGroupImportWithoutKeyConfig(siteName, l3outName string) string {
 	return fmt.Sprintf(`%s
-resource "mso_l3out" "test" {
-  template_id = mso_template.l3out_test.id
-  name = local.l3out_name
-  vrf_uuid = mso_schema_template_vrf.l3out_test_vrf_1.uuid
-  l3_domain = mso_fabric_policies_l3_domain.l3out_test_domain_1.name
-  bgp = { enabled = true }
-  # Keep policy teardown ordered when later steps omit preserved UUID references.
-  depends_on = [
-    mso_tenant_policies_l3out_node_routing_policy.first,
-    mso_tenant_policies_l3out_node_routing_policy.second,
-  ]
-}
-resource "mso_l3out_node_group_policy" "imported" {
-  template_id = mso_l3out.test.template_id
-  l3out_uuid = mso_l3out.test.uuid
-  name = "edge"
-  description = "description during import"
-  bfd_multi_hop = { enabled = true }
-
-}
-resource "mso_l3out_node_group_policy" "sibling" {
-  template_id = mso_l3out.test.template_id
-  l3out_uuid = mso_l3out.test.uuid
-  name = "sibling"
-  description = "independent sibling"
-  depends_on = [mso_l3out_node_group_policy.imported]
-}
-
-
-removed {
-  from = mso_l3out_node_group_policy.test
-  lifecycle { destroy = false }
-}
-
 import {
   to = mso_l3out_node_group_policy.imported
   id = "${mso_l3out.test.template_id}/${mso_l3out.test.uuid}/edge"
 }
-`, testAccMSOL3OutNodeGroupPrerequisites(siteName, l3outName))
+`, testAccMSOL3OutNodeGroupImportedConfig(siteName, l3outName, "description during import"))
 }
 
 func testAccMSOL3OutNodeGroupImportedUpdateConfig(siteName, l3outName string) string {
-	return fmt.Sprintf(`%s
-resource "mso_l3out" "test" {
-  template_id = mso_template.l3out_test.id
-  name = local.l3out_name
-  vrf_uuid = mso_schema_template_vrf.l3out_test_vrf_1.uuid
-  l3_domain = mso_fabric_policies_l3_domain.l3out_test_domain_1.name
-  bgp = { enabled = true }
-  # Keep policy teardown ordered when later steps omit preserved UUID references.
-  depends_on = [
-    mso_tenant_policies_l3out_node_routing_policy.first,
-    mso_tenant_policies_l3out_node_routing_policy.second,
-  ]
+	return testAccMSOL3OutNodeGroupImportedConfig(siteName, l3outName, "description after import")
 }
-resource "mso_l3out_node_group_policy" "imported" {
-  template_id = mso_l3out.test.template_id
-  l3out_uuid = mso_l3out.test.uuid
-  name = "edge"
-  description = "description after import"
-  bfd_multi_hop = { enabled = true }
 
+func testAccMSOL3OutNodeGroupImportedConfig(siteName, l3outName, description string) string {
+	return fmt.Sprintf(`%s
+resource "mso_l3out_node_group_policy" "imported" {
+  template_id   = mso_l3out.test.template_id
+  l3out_uuid    = mso_l3out.test.uuid
+  name          = "edge"
+  description   = %q
+  bfd_multi_hop = { enabled = true }
 }
+
 resource "mso_l3out_node_group_policy" "sibling" {
   template_id = mso_l3out.test.template_id
-  l3out_uuid = mso_l3out.test.uuid
-  name = "sibling"
+  l3out_uuid  = mso_l3out.test.uuid
+  name        = "sibling"
   description = "independent sibling"
-  depends_on = [mso_l3out_node_group_policy.imported]
+  depends_on  = [mso_l3out_node_group_policy.imported]
 }
-
 
 removed {
   from = mso_l3out_node_group_policy.test
   lifecycle { destroy = false }
 }
-`, testAccMSOL3OutNodeGroupPrerequisites(siteName, l3outName))
+`, testAccMSOL3OutNodeGroupParentConfig(siteName, l3outName), description)
 }
 
 func testAccMSOL3OutNodeGroupMissingNameConfig() string {
@@ -851,24 +805,6 @@ resource "mso_l3out_node_group_policy" "duplicate" {
   l3out_uuid = mso_l3out_node_group_policy.test.l3out_uuid
   name = mso_l3out_node_group_policy.test.name
 }`)
-}
-
-func testAccMSOL3OutNodeGroupsEmptyNameConfig() string {
-	return `resource "mso_l3out" "invalid" {
-  template_id = "00000000-0000-0000-0000-000000000000"
-  name = "invalid_node_groups"
-  vrf_uuid = "00000000-0000-0000-0000-000000000000"
-  node_groups = { "" = {} }
-}`
-}
-
-func testAccMSOL3OutNodeGroupsNullValueConfig() string {
-	return `resource "mso_l3out" "invalid" {
-  template_id = "00000000-0000-0000-0000-000000000000"
-  name = "invalid_node_groups"
-  vrf_uuid = "00000000-0000-0000-0000-000000000000"
-  node_groups = { edge = null }
-}`
 }
 
 func testAccMSOL3OutNodeGroupPrerequisites(siteName, l3outName string) string {

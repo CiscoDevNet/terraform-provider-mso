@@ -61,6 +61,7 @@ type L3OutModel struct {
 	Annotations               types.Map    `tfsdk:"annotations"`
 	NodeGroups                types.Map    `tfsdk:"node_groups"`
 	InterfaceGroups           types.Map    `tfsdk:"interface_groups"`
+	Nodes                     types.Map    `tfsdk:"nodes"`
 }
 
 // L3OutResourceIdentityModel identifies an L3Out within its template.
@@ -95,7 +96,13 @@ func (data L3OutModel) Path() ndoapi.Path {
 
 // SetFromNDOObject translates an NDO L3Out object into Terraform state.
 // Confirmed identity fields remain available if a later field cannot be decoded.
-func (data *L3OutModel) SetFromNDOObject(ctx context.Context, templateID string, object map[string]any, previousL3OutModel L3OutModel) error {
+func (data *L3OutModel) SetFromNDOObject(
+	ctx context.Context,
+	templateID string,
+	object map[string]any,
+	previousL3OutModel L3OutModel,
+	resolvePortChannelInterface L3OutPortChannelInterfaceResolver,
+) error {
 	// Terraform validates configuration, but these fields come from NDO and
 	// must be valid before they are written to state.
 	uuid, _, err := ndoapi.StringField(object, "uuid", ndoapi.RequiredNonEmptyField)
@@ -206,6 +213,16 @@ func (data *L3OutModel) SetFromNDOObject(ctx context.Context, templateID string,
 	if diagnostics.HasError() {
 		return fmt.Errorf("failed to convert L3Out interface groups to Terraform state: %s", diagnostics.Errors()[0].Detail())
 	}
+	var nodes L3OutNodesModel
+	if err := nodes.SetFromNDOObject(
+		object, previousL3OutModel.Nodes, resolvePortChannelInterface, &diagnostics,
+	); err != nil {
+		return fmt.Errorf("failed to read L3Out nodes: %w", err)
+	}
+	data.Nodes = nodes.TerraformValue(ctx, &diagnostics)
+	if diagnostics.HasError() {
+		return fmt.Errorf("failed to read L3Out nodes: %s", diagnostics.Errors()[0].Detail())
+	}
 	return nil
 }
 
@@ -219,13 +236,21 @@ func (data L3OutModel) DataSourceValue(ctx context.Context, diagnostics *diag.Di
 	if !diagnostics.HasError() {
 		data.InterfaceGroups = interfaceGroups.DataSourceValue(ctx, diagnostics)
 	}
+	if !diagnostics.HasError() {
+		data.Nodes = l3OutNodesDataSourceValue(data.Nodes, diagnostics)
+	}
 	return data
 }
 
 // ToPayload builds the complete create payload from planned values. The
 // configuration identifies explicitly managed blocks; computed child values
 // in the plan must not turn an explicit empty block into an enabled one.
-func (data L3OutModel) ToPayload(ctx context.Context, configuration L3OutModel, diagnostics *diag.Diagnostics) map[string]any {
+func (data L3OutModel) ToPayload(
+	ctx context.Context,
+	configuration L3OutModel,
+	resolvePortChannelInterface L3OutPortChannelInterfaceResolver,
+	diagnostics *diag.Diagnostics,
+) map[string]any {
 	payload := map[string]any{
 		"name":            data.Name.ValueString(),
 		"routingProtocol": "none",
@@ -314,6 +339,12 @@ func (data L3OutModel) ToPayload(ctx context.Context, configuration L3OutModel, 
 		}
 		if !diagnostics.HasError() && groups != nil {
 			payload["interfaceGroups"] = groups.ToPayload(ctx, configured, diagnostics)
+		}
+	}
+	if !diagnostics.HasError() {
+		nodes, configured := L3OutNodesFromTerraform(ctx, data.Nodes, configuration.Nodes, diagnostics)
+		if !diagnostics.HasError() {
+			maps.Copy(payload, nodes.ToPayload(configured, resolvePortChannelInterface, diagnostics))
 		}
 	}
 	return payload
@@ -410,6 +441,7 @@ func L3OutResourceSchema() schema.Schema {
 			"annotations":             annotationsResourceAttribute(),
 			"node_groups":             nodeGroupPoliciesResourceAttribute(),
 			"interface_groups":        interfaceGroupPoliciesResourceAttribute(),
+			"nodes":                   l3OutNodesResourceAttribute(),
 			"ospf": schema.SingleNestedAttribute{
 				Optional: true,
 				Computed: true,
@@ -483,6 +515,7 @@ func L3OutDataSourceSchema() datasourceschema.Schema {
 			"annotations":             annotationsDataSourceAttribute(),
 			"node_groups":             nodeGroupPoliciesDataSourceAttribute(),
 			"interface_groups":        interfaceGroupPoliciesDataSourceAttribute(),
+			"nodes":                   l3OutNodesDataSourceAttribute(),
 			"ospf": datasourceschema.SingleNestedAttribute{
 				Computed:            true,
 				Attributes:          l3OutOSPFDataSourceSchema(),
@@ -494,7 +527,13 @@ func L3OutDataSourceSchema() datasourceschema.Schema {
 
 // BuildPatchOperations builds changes for the aggregate L3Out resource. Known
 // planned scalar values are compared with the latest NDO object.
-func BuildPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject, plan, configuration, state L3OutModel, diagnostics *diag.Diagnostics) *ndoapi.PatchOperations {
+func BuildPatchOperations(
+	ctx context.Context,
+	resolved ndoapi.ResolvedObject,
+	plan, configuration, state L3OutModel,
+	resolvePortChannelInterface L3OutPortChannelInterfaceResolver,
+	diagnostics *diag.Diagnostics,
+) *ndoapi.PatchOperations {
 	operations := ndoapi.NewPatchOperations(resolved.Object, resolved.PatchPath())
 	operations.SetString("name", tfplugin.KnownStringPointer(plan.Name), nil, false)
 	operations.SetString("vrfRef", tfplugin.KnownStringPointer(plan.VRFUUID), nil, false)
@@ -623,6 +662,12 @@ func BuildPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject, p
 			); err != nil {
 				diagnostics.AddError("Failed to Read L3Out Interface Groups", err.Error())
 			}
+		}
+	}
+	if !diagnostics.HasError() {
+		nodes, configured := L3OutNodesFromTerraform(ctx, plan.Nodes, configuration.Nodes, diagnostics)
+		if !diagnostics.HasError() {
+			nodes.AddPatchOperations(operations, resolved, configured, state.Nodes, resolvePortChannelInterface, diagnostics)
 		}
 	}
 	return operations

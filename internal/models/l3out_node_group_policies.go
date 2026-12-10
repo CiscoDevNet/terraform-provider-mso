@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	datasourceschema "github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/mapplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -20,7 +21,13 @@ import (
 
 // NodeGroupPoliciesModel represents nodeGroups by their unique name.
 // A nil map is unmanaged; an empty non-nil map clears the collection.
-type NodeGroupPoliciesModel map[string]NodeGroupPolicyModel
+type NodeGroupPoliciesModel map[string]l3OutNodeGroupModel
+
+// l3OutNodeGroupModel represents one entry in the aggregate L3Out's node_groups map.
+type l3OutNodeGroupModel struct {
+	NodeGroupPolicyModel
+	BGPPeers types.Map `tfsdk:"bgp_peers"`
+}
 
 // PreserveNodeGroupKeys carries known resource secrets into the refresh model.
 func (data *L3OutModel) PreserveNodeGroupKeys(ctx context.Context, previous L3OutModel, diagnostics *diag.Diagnostics) {
@@ -33,18 +40,18 @@ func (data *L3OutModel) PreserveNodeGroupKeys(ctx context.Context, previous L3Ou
 		return
 	}
 	for name, group := range groups {
-		group.PreserveAuthenticationKey(ctx, previousGroups[name], diagnostics)
+		group.PreserveAuthenticationKey(ctx, previousGroups[name].NodeGroupPolicyModel, diagnostics)
 		groups[name] = group
 	}
 	data.NodeGroups = groups.TerraformValue(ctx, diagnostics)
 }
 
 func nodeGroupPolicyObjectType() attr.Type {
-	return (schema.NestedAttributeObject{Attributes: nodeGroupPolicyResourceAttributes()}).Type()
+	return nodeGroupPoliciesResourceAttribute().NestedObject.Type()
 }
 
 func nodeGroupPolicyDataSourceObjectType() attr.Type {
-	return (datasourceschema.NestedAttributeObject{Attributes: nodeGroupPolicyDataSourceAttributes()}).Type()
+	return nodeGroupPoliciesDataSourceAttribute().NestedObject.Type()
 }
 
 func NodeGroupPoliciesFromTerraform(ctx context.Context, value types.Map, diagnostics *diag.Diagnostics) NodeGroupPoliciesModel {
@@ -60,16 +67,18 @@ func (policies NodeGroupPoliciesModel) TerraformValue(ctx context.Context, diagn
 	value, conversionDiagnostics := types.MapValueFrom(
 		ctx,
 		nodeGroupPolicyObjectType(),
-		map[string]NodeGroupPolicyModel(policies),
+		map[string]l3OutNodeGroupModel(policies),
 	)
 	diagnostics.Append(conversionDiagnostics...)
 	return value
 }
 
 func (policies NodeGroupPoliciesModel) DataSourceValue(ctx context.Context, diagnostics *diag.Diagnostics) types.Map {
-	result := make(map[string]NodeGroupPolicyModel, len(policies))
+	result := make(map[string]l3OutNodeGroupModel, len(policies))
 	for name, policy := range policies {
-		result[name] = policy.DataSourceValue(ctx, diagnostics)
+		policy.NodeGroupPolicyModel = policy.NodeGroupPolicyModel.DataSourceValue(ctx, diagnostics)
+		policy.BGPPeers = l3OutBGPPeersDataSourceValue(policy.BGPPeers, diagnostics)
+		result[name] = policy
 	}
 	value, conversionDiagnostics := types.MapValueFrom(ctx, nodeGroupPolicyDataSourceObjectType(), result)
 	diagnostics.Append(conversionDiagnostics...)
@@ -94,12 +103,16 @@ func (policies *NodeGroupPoliciesModel) SetFromNDOObject(ctx context.Context, ob
 		if _, exists := result[name]; exists {
 			return fmt.Errorf("NDO nodeGroups contains duplicate name %q", name)
 		}
-		var policy NodeGroupPolicyModel
-		if err := policy.SetFromNDOObject(ctx, group, previous[name], diagnostics); err != nil {
+		var policy l3OutNodeGroupModel
+		if err := policy.SetFromNDOObject(ctx, group, previous[name].NodeGroupPolicyModel, diagnostics); err != nil {
 			return fmt.Errorf("NDO nodeGroups[%d]: %w", index, err)
 		}
 		if diagnostics.HasError() {
 			return nil
+		}
+		policy.BGPPeers, err = l3OutBGPPeersFromNDO(group, previous[name].BGPPeers)
+		if err != nil {
+			return fmt.Errorf("NDO nodeGroups[%d]: %w", index, err)
 		}
 		result[name] = policy
 	}
@@ -118,7 +131,7 @@ func (policies NodeGroupPoliciesModel) ToPayload(ctx context.Context, configurat
 	slices.Sort(names)
 	payload := make([]map[string]any, 0, len(names))
 	for _, name := range names {
-		group := policies[name].ToPayload(ctx, configuration[name], diagnostics)
+		group := policies[name].inlinePayload(ctx, name, configuration[name], diagnostics)
 		group["name"] = name
 		payload = append(payload, group)
 	}
@@ -174,10 +187,23 @@ func (policies NodeGroupPoliciesModel) AddPatchOperations(ctx context.Context, e
 			ctx,
 			group,
 			groupOperations,
-			configuration[name],
-			state[name],
+			configuration[name].NodeGroupPolicyModel,
+			state[name].NodeGroupPolicyModel,
 			diagnostics,
 		); err != nil {
+			return fmt.Errorf("NDO node group %q: %w", name, err)
+		}
+		peerSnapshot := make(map[string]any)
+		if peers, exists := group[l3OutBGPPeersField]; exists {
+			peerSnapshot[l3OutBGPPeersField] = peers
+		}
+		desiredPeers := l3OutCloneObject(peerSnapshot)
+		if err := l3OutApplyBGPPeers(
+			desiredPeers, policies[name].BGPPeers, configuration[name].BGPPeers, state[name].BGPPeers,
+		); err != nil {
+			return fmt.Errorf("NDO node group %q: %w", name, err)
+		}
+		if err := patchL3OutWireObject(groupOperations, groupPath, peerSnapshot, desiredPeers); err != nil {
 			return fmt.Errorf("NDO node group %q: %w", name, err)
 		}
 		operations.Append(groupOperations.Operations()...)
@@ -187,7 +213,7 @@ func (policies NodeGroupPoliciesModel) AddPatchOperations(ctx context.Context, e
 		if _, found := current[name]; found {
 			continue
 		}
-		group := policies[name].ToPayload(ctx, configuration[name], diagnostics)
+		group := policies[name].inlinePayload(ctx, name, configuration[name], diagnostics)
 		group["name"] = name
 		operations.Append(ndoapi.NewPatchPayload("add", fmt.Sprintf("%s/nodeGroups/-", parentPath), group))
 	}
@@ -202,12 +228,26 @@ func (policies NodeGroupPoliciesModel) AddPatchOperations(ctx context.Context, e
 	return nil
 }
 
+func (plan l3OutNodeGroupModel) inlinePayload(
+	ctx context.Context, name string, config l3OutNodeGroupModel, diagnostics *diag.Diagnostics,
+) map[string]any {
+	payload := plan.NodeGroupPolicyModel.ToPayload(ctx, config.NodeGroupPolicyModel, diagnostics)
+	if err := l3OutApplyBGPPeers(payload, plan.BGPPeers, config.BGPPeers, types.Map{}); err != nil {
+		diagnostics.AddAttributeError(
+			path.Root("node_groups").AtMapKey(name).AtName("bgp_peers"), "Invalid L3Out BGP peers", err.Error(),
+		)
+	}
+	return payload
+}
+
 func nodeGroupPoliciesResourceAttribute() schema.MapNestedAttribute {
+	fields := nodeGroupPolicyResourceAttributes()
+	fields["bgp_peers"] = l3OutBGPPeersSchemaField().resource
 	return schema.MapNestedAttribute{
 		Optional: true,
 		Computed: true,
 		NestedObject: schema.NestedAttributeObject{
-			Attributes: nodeGroupPolicyResourceAttributes(),
+			Attributes: fields,
 		},
 		PlanModifiers: []planmodifier.Map{
 			mapplanmodifier.UseStateForUnknown(),
@@ -221,10 +261,12 @@ func nodeGroupPoliciesResourceAttribute() schema.MapNestedAttribute {
 }
 
 func nodeGroupPoliciesDataSourceAttribute() datasourceschema.MapNestedAttribute {
+	fields := nodeGroupPolicyDataSourceAttributes()
+	fields["bgp_peers"] = l3OutBGPPeersSchemaField().dataSource
 	return datasourceschema.MapNestedAttribute{
 		Computed: true,
 		NestedObject: datasourceschema.NestedAttributeObject{
-			Attributes: nodeGroupPolicyDataSourceAttributes(),
+			Attributes: fields,
 		},
 		MarkdownDescription: "Node group policies keyed by name on the L3Out.",
 	}

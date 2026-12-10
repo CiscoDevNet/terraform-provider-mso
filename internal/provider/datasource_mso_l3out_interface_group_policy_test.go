@@ -23,6 +23,7 @@ func TestAccMSOL3OutInterfaceGroupPolicyDataSource(t *testing.T) {
 				PreConfig:   func() { fmt.Println("Test: Reject interface-group data source with an empty name") },
 				Config:      testAccMSOL3OutInterfaceGroupPolicyDataSourceEmptyNameConfig(),
 				ExpectError: regexp.MustCompile("Invalid Attribute Value Length"),
+				PlanOnly:    true,
 			},
 			{
 				PreConfig:   func() { fmt.Println("Test: Reject group policy datasource with missing template") },

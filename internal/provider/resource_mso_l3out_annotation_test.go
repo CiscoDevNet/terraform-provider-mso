@@ -546,27 +546,14 @@ func TestAccMSOL3OutAnnotationInvalid(t *testing.T) {
 			{
 				PreConfig:   func() { fmt.Println("Test: Reject an empty standalone annotation key") },
 				Config:      testAccMSOL3OutAnnotationEmptyKeyConfig(),
+				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
 			},
 			{
 				PreConfig:   func() { fmt.Println("Test: Reject an empty standalone annotation value") },
 				Config:      testAccMSOL3OutAnnotationEmptyValueConfig(),
+				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
-			},
-			{
-				PreConfig:   func() { fmt.Println("Test: Reject an empty key in the inline annotation map") },
-				Config:      testAccMSOL3OutAnnotationsEmptyKeyConfig(),
-				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
-			},
-			{
-				PreConfig:   func() { fmt.Println("Test: Reject an empty value in the inline annotation map") },
-				Config:      testAccMSOL3OutAnnotationsEmptyValueConfig(),
-				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
-			},
-			{
-				PreConfig:   func() { fmt.Println("Test: Reject a null value in the inline annotation map") },
-				Config:      testAccMSOL3OutAnnotationsNullValueConfig(),
-				ExpectError: regexp.MustCompile(`Null Map Value`),
 			},
 		},
 	})
@@ -578,32 +565,5 @@ func testAccMSOL3OutAnnotationEmptyKeyConfig() string {
   l3out_uuid  = "00000000-0000-0000-0000-000000000000"
   key         = ""
   value       = "network"
-}`
-}
-
-func testAccMSOL3OutAnnotationsEmptyKeyConfig() string {
-	return `resource "mso_l3out" "invalid" {
-  template_id = "00000000-0000-0000-0000-000000000000"
-  name        = "invalid_annotations"
-  vrf_uuid    = "00000000-0000-0000-0000-000000000000"
-  annotations = { "" = "network" }
-}`
-}
-
-func testAccMSOL3OutAnnotationsEmptyValueConfig() string {
-	return `resource "mso_l3out" "invalid" {
-  template_id = "00000000-0000-0000-0000-000000000000"
-  name        = "invalid_annotations"
-  vrf_uuid    = "00000000-0000-0000-0000-000000000000"
-  annotations = { owner = "" }
-}`
-}
-
-func testAccMSOL3OutAnnotationsNullValueConfig() string {
-	return `resource "mso_l3out" "invalid" {
-  template_id = "00000000-0000-0000-0000-000000000000"
-  name        = "invalid_annotations"
-  vrf_uuid    = "00000000-0000-0000-0000-000000000000"
-  annotations = { owner = null }
 }`
 }

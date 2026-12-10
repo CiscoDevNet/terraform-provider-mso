@@ -22,6 +22,7 @@ func TestAccMSOL3OutNodeGroupPolicyDataSource(t *testing.T) {
 				PreConfig:   func() { fmt.Println("Test: Reject node-group data source without a name") },
 				Config:      testAccMSOL3OutNodeGroupDataSourceMissingNameConfig(),
 				ExpectError: regexp.MustCompile("Missing required argument"),
+				PlanOnly:    true,
 			},
 			{
 				PreConfig:   func() { fmt.Println("Test: Reject node-group data source with a nonexistent template") },

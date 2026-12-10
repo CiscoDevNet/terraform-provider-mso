@@ -73,7 +73,10 @@ func TestNodeGroupPoliciesPatchOrderingPreservesUnmanagedChildren(t *testing.T) 
 	}
 	newPolicy := policy
 	newPolicy.Description = types.StringValue("new group")
-	policies := NodeGroupPoliciesModel{"keep": policy, "new": newPolicy}
+	policies := NodeGroupPoliciesModel{
+		"keep": {NodeGroupPolicyModel: policy},
+		"new":  {NodeGroupPolicyModel: newPolicy},
+	}
 	operations := ndoapi.NewPatchOperations(existing, "/l3outs/0")
 	var diagnostics diag.Diagnostics
 	err := policies.AddPatchOperations(

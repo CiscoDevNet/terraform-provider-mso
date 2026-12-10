@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/CiscoDevNet/terraform-provider-mso/internal/models"
@@ -135,14 +134,7 @@ func TestAccMSOL3OutInterfaceGroupPolicyResource(t *testing.T) {
 			},
 			{
 				PreConfig: func() { fmt.Println("Test: Change BFD key ID without changing its key") },
-				Config: testAccMSOL3OutInterfaceGroupPolicyAuthenticationConfig(
-					siteName,
-					l3outName,
-					21,
-					30,
-					10,
-					"md5",
-				),
+				Config:    testAccMSOL3OutInterfaceGroupPolicyBFDKeyIDUpdateConfig(siteName, l3outName),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
@@ -153,14 +145,7 @@ func TestAccMSOL3OutInterfaceGroupPolicyResource(t *testing.T) {
 			},
 			{
 				PreConfig: func() { fmt.Println("Test: Change multi-hop BFD key ID without changing its key") },
-				Config: testAccMSOL3OutInterfaceGroupPolicyAuthenticationConfig(
-					siteName,
-					l3outName,
-					21,
-					31,
-					10,
-					"md5",
-				),
+				Config:    testAccMSOL3OutInterfaceGroupPolicyMultiHopKeyIDUpdateConfig(siteName, l3outName),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
@@ -175,14 +160,7 @@ func TestAccMSOL3OutInterfaceGroupPolicyResource(t *testing.T) {
 			},
 			{
 				PreConfig: func() { fmt.Println("Test: Change OSPF key ID without changing its key") },
-				Config: testAccMSOL3OutInterfaceGroupPolicyAuthenticationConfig(
-					siteName,
-					l3outName,
-					21,
-					31,
-					11,
-					"md5",
-				),
+				Config:    testAccMSOL3OutInterfaceGroupPolicyOSPFKeyIDUpdateConfig(siteName, l3outName),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
@@ -193,14 +171,7 @@ func TestAccMSOL3OutInterfaceGroupPolicyResource(t *testing.T) {
 			},
 			{
 				PreConfig: func() { fmt.Println("Test: Change OSPF authentication mode without changing its key") },
-				Config: testAccMSOL3OutInterfaceGroupPolicyAuthenticationConfig(
-					siteName,
-					l3outName,
-					21,
-					31,
-					11,
-					"simple",
-				),
+				Config:    testAccMSOL3OutInterfaceGroupPolicyOSPFModeUpdateConfig(siteName, l3outName),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
 					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
@@ -285,7 +256,7 @@ func TestAccMSOL3OutInterfaceGroupPolicyResource(t *testing.T) {
 			},
 			{
 				PreConfig: func() { fmt.Println("Test: Change authentication key IDs while omitting active modes and keys") },
-				Config:    testAccMSOL3OutInterfaceGroupPolicyModesOmittedConfig(siteName, l3outName, false),
+				Config:    testAccMSOL3OutInterfaceGroupPolicyKeyIDsWithoutModesConfig(siteName, l3outName),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("mso_l3out_interface_group_policy.test", "bfd.key_id", "22"),
 					resource.TestCheckResourceAttr("mso_l3out_interface_group_policy.test", "bfd_multi_hop.key_id", "32"),
@@ -295,7 +266,7 @@ func TestAccMSOL3OutInterfaceGroupPolicyResource(t *testing.T) {
 			},
 			{
 				PreConfig: func() { fmt.Println("Test: Rotate authentication keys while omitting active modes and key IDs") },
-				Config:    testAccMSOL3OutInterfaceGroupPolicyModesOmittedConfig(siteName, l3outName, true),
+				Config:    testAccMSOL3OutInterfaceGroupPolicyRotateKeysWithoutModesConfig(siteName, l3outName),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("mso_l3out_interface_group_policy.test", "bfd.key", "bfd-mode-omitted"),
 					resource.TestCheckResourceAttr("mso_l3out_interface_group_policy.test", "bfd.key_id", "22"),
@@ -865,8 +836,24 @@ func testAccMSOL3OutInterfaceGroupPolicyAuthenticatedConfig(siteName, l3outName 
 	return testAccMSOL3OutInterfaceGroupPolicyAuthenticationConfig(siteName, l3outName, 20, 30, 10, "md5")
 }
 
+func testAccMSOL3OutInterfaceGroupPolicyBFDKeyIDUpdateConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutInterfaceGroupPolicyAuthenticationConfig(siteName, l3outName, 21, 30, 10, "md5")
+}
+
+func testAccMSOL3OutInterfaceGroupPolicyMultiHopKeyIDUpdateConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutInterfaceGroupPolicyAuthenticationConfig(siteName, l3outName, 21, 31, 10, "md5")
+}
+
+func testAccMSOL3OutInterfaceGroupPolicyOSPFKeyIDUpdateConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutInterfaceGroupPolicyAuthenticationConfig(siteName, l3outName, 21, 31, 11, "md5")
+}
+
+func testAccMSOL3OutInterfaceGroupPolicyOSPFModeUpdateConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutInterfaceGroupPolicyAuthenticationConfig(siteName, l3outName, 21, 31, 11, "simple")
+}
+
 func testAccMSOL3OutInterfaceGroupPolicyAuthenticationConfig(siteName, l3outName string, bfdKeyID, multiHopKeyID, ospfKeyID int, ospfAuthenticationType string) string {
-	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupPolicyBaseConfig(siteName, l3outName), fmt.Sprintf(`
+	return fmt.Sprintf(`%s
 resource "mso_l3out_interface_group_policy" "test" {
   template_id = mso_template.l3out_test.id
   l3out_uuid  = mso_l3out.test.uuid
@@ -891,7 +878,9 @@ resource "mso_l3out_interface_group_policy" "test" {
     key                 = "ospf-secret"
   }
 }
-`, bfdKeyID, multiHopKeyID, ospfAuthenticationType, ospfKeyID))
+`, testAccMSOL3OutInterfaceGroupPolicyBaseConfig(siteName, l3outName),
+		bfdKeyID, multiHopKeyID, ospfAuthenticationType, ospfKeyID,
+	)
 }
 
 func testAccMSOL3OutInterfaceGroupPolicyAuthenticatedOmittedConfig(siteName, l3outName string) string {
@@ -1016,12 +1005,14 @@ func TestAccMSOL3OutInterfaceGroupPolicyInvalid(t *testing.T) {
 				PreConfig:   func() { fmt.Println("Test: Reject an empty standalone interface group name") },
 				Config:      testAccMSOL3OutInterfaceGroupPolicyEmptyNameConfig(),
 				ExpectError: regexp.MustCompile("Invalid Attribute Value Length"),
+				PlanOnly:    true,
 			},
 			{
 				PreConfig: func() {
 					fmt.Println("Test: Reject BFD credentials when authentication is explicitly disabled")
 				},
-				Config: testAccMSOL3OutInterfaceGroupPolicyBFDAuthenticationDisabledWithKeyConfig(),
+				Config:   testAccMSOL3OutInterfaceGroupPolicyBFDAuthenticationDisabledWithKeyConfig(),
+				PlanOnly: true,
 				ExpectError: regexp.MustCompile(
 					`bfd\.key,\s+bfd\.key_id\s+may\s+be\s+set\s+only\s+when\s+bfd\.authentication_enabled\s+is\s+one\s+of\s+true`,
 				),
@@ -1029,6 +1020,7 @@ func TestAccMSOL3OutInterfaceGroupPolicyInvalid(t *testing.T) {
 			{
 				PreConfig: func() { fmt.Println("Test: Reject OSPF credentials with authentication mode none") },
 				Config:    testAccMSOL3OutInterfaceGroupPolicyOSPFInactiveAuthenticationWithKeyIDConfig(),
+				PlanOnly:  true,
 				ExpectError: regexp.MustCompile(
 					`ospf\.key,\s+ospf\.key_id\s+may\s+be\s+set\s+only\s+when\s+ospf\.authentication_type\s+is\s+one\s+of\s+"simple",\s+"md5"`,
 				),
@@ -1037,7 +1029,8 @@ func TestAccMSOL3OutInterfaceGroupPolicyInvalid(t *testing.T) {
 				PreConfig: func() {
 					fmt.Println("Test: Reject interface authentication settings when BFD is disabled")
 				},
-				Config: testAccMSOL3OutInterfaceGroupPolicyBFDDisabledWithAuthenticationConfig(),
+				Config:   testAccMSOL3OutInterfaceGroupPolicyBFDDisabledWithAuthenticationConfig(),
+				PlanOnly: true,
 				ExpectError: regexp.MustCompile(
 					`bfd\.authentication_enabled\s+requires\s+bfd\.enabled\s+=\s+true\.`,
 				),
@@ -1045,17 +1038,20 @@ func TestAccMSOL3OutInterfaceGroupPolicyInvalid(t *testing.T) {
 			{
 				PreConfig:   func() { fmt.Println("Test: Reject an unsupported NetFlow monitor traffic type") },
 				Config:      testAccMSOL3OutInterfaceGroupPolicyInvalidNetFlowTypeConfig(),
-				ExpectError: regexp.MustCompile(`invalid`),
+				ExpectError: regexp.MustCompile(`(?s)Invalid Attribute Value Match.*netflow_monitor_uuids.*"invalid"`),
+				PlanOnly:    true,
 			},
 			{
 				PreConfig:   func() { fmt.Println("Test: Reject an empty standalone NetFlow monitor UUID") },
 				Config:      testAccMSOL3OutInterfaceGroupPolicyEmptyNetFlowUUIDConfig(),
 				ExpectError: regexp.MustCompile(`Invalid Attribute Value Length`),
+				PlanOnly:    true,
 			},
 			{
 				PreConfig:   func() { fmt.Println("Test: Reject a null standalone NetFlow monitor UUID") },
 				Config:      testAccMSOL3OutInterfaceGroupPolicyNullNetFlowUUIDConfig(),
 				ExpectError: regexp.MustCompile(`Null Map Value`),
+				PlanOnly:    true,
 			},
 			{
 				PreConfig:   func() { fmt.Println("Test: Reject interface group policy with missing template") },
@@ -1491,13 +1487,29 @@ resource "mso_tenant_policies_netflow_monitor" "unspecified" {
 }
 
 func testAccMSOL3OutInterfaceGroupPolicyAllReferencesConfig(siteName, l3outName string) string {
-	return fmt.Sprintf("%s%s", testAccMSOL3OutInterfaceGroupPolicyReferencePrerequisites(siteName, l3outName), `
+	return testAccMSOL3OutInterfaceGroupPolicyReferencesConfig(
+		siteName, l3outName,
+		"mso_tenant_policies_l3out_interface_routing_policy.routing.uuid",
+		"mso_tenant_policies_custom_qos_policy.qos.uuid",
+	)
+}
+
+func testAccMSOL3OutInterfaceGroupPolicyReplacementReferencesConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutInterfaceGroupPolicyReferencesConfig(
+		siteName, l3outName,
+		"mso_tenant_policies_l3out_interface_routing_policy.routing_alt.uuid",
+		"mso_tenant_policies_custom_qos_policy.qos_alt.uuid",
+	)
+}
+
+func testAccMSOL3OutInterfaceGroupPolicyReferencesConfig(siteName, l3outName, routingPolicy, qosPolicy string) string {
+	return fmt.Sprintf(`%s
 resource "mso_l3out_interface_group_policy" "test" {
   template_id                   = mso_template.l3out_test.id
   l3out_uuid                    = mso_l3out.test.uuid
   name                          = "test_interface_group"
-  interface_routing_policy_uuid = mso_tenant_policies_l3out_interface_routing_policy.routing.uuid
-  custom_qos_policy_uuid        = mso_tenant_policies_custom_qos_policy.qos.uuid
+  interface_routing_policy_uuid = %s
+  custom_qos_policy_uuid        = %s
   qos_priority                  = "level6"
   netflow_monitor_uuids = {
     ipv4        = mso_tenant_policies_netflow_monitor.ipv4.uuid
@@ -1507,7 +1519,7 @@ resource "mso_l3out_interface_group_policy" "test" {
   }
 }
 
-`)
+`, testAccMSOL3OutInterfaceGroupPolicyReferencePrerequisites(siteName, l3outName), routingPolicy, qosPolicy)
 }
 
 func testAccMSOL3OutInterfaceGroupPolicyFullyConfiguredConfig(siteName, l3outName string) string {
@@ -1783,22 +1795,26 @@ func testAccCheckL3OutInterfaceGroups(templateID, l3outUUID *string, expected ma
 }
 
 func testAccMSOL3OutInterfaceGroupPolicyPartialAuthenticationConfig(siteName, l3outName string) string {
-	configuration := testAccMSOL3OutInterfaceGroupPolicyAuthenticatedDescriptionUpdateConfig(siteName, l3outName)
-	return regexp.MustCompile(`(?m)^\s*key(?:_id)?\s*=.*\n`).ReplaceAllString(configuration, "")
+	return fmt.Sprintf(`%s
+resource "mso_l3out_interface_group_policy" "test" {
+  template_id = mso_template.l3out_test.id
+  l3out_uuid  = mso_l3out.test.uuid
+  name        = "test_interface_group"
+  description = "authentication unchanged"
+  bfd = {
+    enabled                = true
+    authentication_enabled = true
+  }
+  bfd_multi_hop = {
+    enabled                = true
+    authentication_enabled = true
+  }
+  ospf = {
+    enabled             = true
+    authentication_type = "simple"
+  }
 }
-
-func testAccMSOL3OutInterfaceGroupPolicyReplacementReferencesConfig(siteName, l3outName string) string {
-	configuration := testAccMSOL3OutInterfaceGroupPolicyAllReferencesConfig(siteName, l3outName)
-	configuration = strings.ReplaceAll(
-		configuration,
-		"mso_tenant_policies_l3out_interface_routing_policy.routing.uuid",
-		"mso_tenant_policies_l3out_interface_routing_policy.routing_alt.uuid",
-	)
-	return strings.ReplaceAll(
-		configuration,
-		"mso_tenant_policies_custom_qos_policy.qos.uuid",
-		"mso_tenant_policies_custom_qos_policy.qos_alt.uuid",
-	)
+`, testAccMSOL3OutInterfaceGroupPolicyBaseConfig(siteName, l3outName))
 }
 
 func testAccMSOL3OutInterfaceGroupPolicyPartialClearReferenceConfig(siteName, l3outName string) string {
@@ -1835,7 +1851,7 @@ func TestAccMSOL3OutInterfaceGroupPolicyAuthenticationRotation(t *testing.T) {
 			},
 			{
 				PreConfig: func() { fmt.Println("Test: Rotate BFD and OSPF authentication keys") },
-				Config:    testAccMSOL3OutInterfaceGroupPolicyRotatedAuthenticationConfig(siteName, l3outName, false),
+				Config:    testAccMSOL3OutInterfaceGroupPolicyRotatedAuthenticationConfig(siteName, l3outName),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("mso_l3out_interface_group_policy.test", "bfd.key", "bfd-rotated"),
 					resource.TestCheckResourceAttr(
@@ -1850,7 +1866,7 @@ func TestAccMSOL3OutInterfaceGroupPolicyAuthenticationRotation(t *testing.T) {
 				PreConfig: func() {
 					fmt.Println("Test: Preserve rotated keys when authentication objects omit credentials")
 				},
-				Config: testAccMSOL3OutInterfaceGroupPolicyRotatedAuthenticationConfig(siteName, l3outName, true),
+				Config: testAccMSOL3OutInterfaceGroupPolicyOmittedRotatedCredentialsConfig(siteName, l3outName),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("mso_l3out_interface_group_policy.test", "bfd.key", "bfd-rotated"),
 					resource.TestCheckResourceAttr(
@@ -1916,26 +1932,7 @@ resource "mso_l3out_interface_group_policy" "test" {
 `)
 }
 
-func testAccMSOL3OutInterfaceGroupPolicyRotatedAuthenticationConfig(siteName, l3outName string, omitCredentials bool) string {
-	configuration := testAccMSOL3OutInterfaceGroupPolicyAuthenticatedConfig(siteName, l3outName)
-	configuration = strings.NewReplacer(
-		"bfd-secret",
-		"bfd-rotated",
-		"multihop-secret",
-		"multihop-rotated",
-		"ospf-secret",
-		"ospf-rotated",
-	).Replace(configuration)
-	if omitCredentials {
-		configuration = regexp.MustCompile(`(?m)^\s*key(?:_id)?\s*=.*\n`).ReplaceAllString(configuration, "")
-	} else {
-		configuration = strings.NewReplacer(
-			`"bfd-rotated"`, "terraform_data.authentication.output.bfd",
-			`"multihop-rotated"`, "terraform_data.authentication.output.multi_hop",
-			`"ospf-rotated"`, "terraform_data.authentication.output.ospf",
-		).Replace(configuration)
-	}
-	return fmt.Sprintf(`%s
+const testAccL3OutInterfaceGroupRotatedAuthenticationData = `
 resource "terraform_data" "authentication" {
   input = {
     bfd       = "bfd-rotated"
@@ -1943,23 +1940,104 @@ resource "terraform_data" "authentication" {
     ospf      = "ospf-rotated"
   }
 }
-`, configuration)
+`
+
+func testAccMSOL3OutInterfaceGroupPolicyRotatedAuthenticationConfig(siteName, l3outName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_l3out_interface_group_policy" "test" {
+  template_id = mso_template.l3out_test.id
+  l3out_uuid  = mso_l3out.test.uuid
+  name        = "test_interface_group"
+  description = "initial"
+  bfd = {
+    enabled                = true
+    authentication_enabled = true
+    key_id                 = 20
+    key                    = terraform_data.authentication.output.bfd
+  }
+  bfd_multi_hop = {
+    enabled                = true
+    authentication_enabled = true
+    key_id                 = 30
+    key                    = terraform_data.authentication.output.multi_hop
+  }
+  ospf = {
+    enabled             = true
+    authentication_type = "md5"
+    key_id              = 10
+    key                 = terraform_data.authentication.output.ospf
+  }
+}
+%s`, testAccMSOL3OutInterfaceGroupPolicyBaseConfig(siteName, l3outName), testAccL3OutInterfaceGroupRotatedAuthenticationData)
 }
 
-// These fixtures use the tenant-policy template API documented for NDO 5.1+.
-func testAccMSOL3OutInterfaceGroupPolicyModesOmittedConfig(siteName, l3outName string, rotateKeys bool) string {
-	configuration := testAccMSOL3OutInterfaceGroupPolicyAuthenticatedDescriptionUpdateConfig(siteName, l3outName)
-	configuration = regexp.MustCompile(`(?m)^\s*authentication_(?:enabled|type)\s*=.*\n`).ReplaceAllString(configuration, "")
-	if rotateKeys {
-		configuration = regexp.MustCompile(`(?m)^\s*key_id\s*=.*\n`).ReplaceAllString(configuration, "")
-		return strings.NewReplacer(
-			"bfd-secret", "bfd-mode-omitted", "multihop-secret", "mh-mode-omitted", "ospf-secret", "ospf-mode-key",
-		).Replace(configuration)
-	}
-	configuration = regexp.MustCompile(`(?m)^\s*key\s*=.*\n`).ReplaceAllString(configuration, "")
-	return strings.NewReplacer("key_id = 21", "key_id = 22", "key_id = 31", "key_id = 32", "key_id = 11", "key_id = 12").Replace(
-		regexp.MustCompile(`key_id\s*=\s*`).ReplaceAllString(configuration, "key_id = "),
-	)
+func testAccMSOL3OutInterfaceGroupPolicyOmittedRotatedCredentialsConfig(siteName, l3outName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_l3out_interface_group_policy" "test" {
+  template_id = mso_template.l3out_test.id
+  l3out_uuid  = mso_l3out.test.uuid
+  name        = "test_interface_group"
+  description = "initial"
+  bfd = {
+    enabled                = true
+    authentication_enabled = true
+  }
+  bfd_multi_hop = {
+    enabled                = true
+    authentication_enabled = true
+  }
+  ospf = {
+    enabled             = true
+    authentication_type = "md5"
+  }
+}
+%s`, testAccMSOL3OutInterfaceGroupPolicyBaseConfig(siteName, l3outName), testAccL3OutInterfaceGroupRotatedAuthenticationData)
+}
+
+func testAccMSOL3OutInterfaceGroupPolicyKeyIDsWithoutModesConfig(siteName, l3outName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_l3out_interface_group_policy" "test" {
+  template_id = mso_template.l3out_test.id
+  l3out_uuid  = mso_l3out.test.uuid
+  name        = "test_interface_group"
+  description = "authentication unchanged"
+  bfd = {
+    enabled = true
+    key_id  = 22
+  }
+  bfd_multi_hop = {
+    enabled = true
+    key_id  = 32
+  }
+  ospf = {
+    enabled = true
+    key_id  = 12
+  }
+}
+`, testAccMSOL3OutInterfaceGroupPolicyBaseConfig(siteName, l3outName))
+}
+
+func testAccMSOL3OutInterfaceGroupPolicyRotateKeysWithoutModesConfig(siteName, l3outName string) string {
+	return fmt.Sprintf(`%s
+resource "mso_l3out_interface_group_policy" "test" {
+  template_id = mso_template.l3out_test.id
+  l3out_uuid  = mso_l3out.test.uuid
+  name        = "test_interface_group"
+  description = "authentication unchanged"
+  bfd = {
+    enabled = true
+    key     = "bfd-mode-omitted"
+  }
+  bfd_multi_hop = {
+    enabled = true
+    key     = "mh-mode-omitted"
+  }
+  ospf = {
+    enabled = true
+    key     = "ospf-mode-key"
+  }
+}
+`, testAccMSOL3OutInterfaceGroupPolicyBaseConfig(siteName, l3outName))
 }
 
 func testAccMSOL3OutInterfaceGroupPolicyEffectiveAuthenticationConfig(siteName, l3outName, protocol string) string {

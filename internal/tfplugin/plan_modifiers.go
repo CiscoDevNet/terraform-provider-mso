@@ -3,12 +3,138 @@ package tfplugin
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
+
+// UseConfiguredEmptyObject plans the configured object with overrides when
+// all of its attributes are null. A null plan is left alone.
+func UseConfiguredEmptyObject(overrides map[string]attr.Value) planmodifier.Object {
+	return useConfiguredEmptyObject{overrides: maps.Clone(overrides)}
+}
+
+type useConfiguredEmptyObject struct {
+	overrides map[string]attr.Value
+}
+
+func (modifier useConfiguredEmptyObject) Description(context.Context) string {
+	return "Use the configured empty object with cleared values for selected attributes."
+}
+
+func (modifier useConfiguredEmptyObject) MarkdownDescription(ctx context.Context) string {
+	return modifier.Description(ctx)
+}
+
+func (modifier useConfiguredEmptyObject) PlanModifyObject(
+	ctx context.Context, request planmodifier.ObjectRequest, response *planmodifier.ObjectResponse,
+) {
+	if request.ConfigValue.IsNull() || request.ConfigValue.IsUnknown() || request.PlanValue.IsNull() {
+		return
+	}
+	fields := request.ConfigValue.Attributes()
+	for _, field := range fields {
+		if !field.IsNull() {
+			return
+		}
+	}
+	maps.Copy(fields, modifier.overrides)
+	planned, diagnostics := types.ObjectValue(request.ConfigValue.AttributeTypes(ctx), fields)
+	response.Diagnostics.Append(diagnostics...)
+	if !response.Diagnostics.HasError() {
+		response.PlanValue = planned
+	}
+}
+
+// EmptyOmittedMapsInConfiguredObject plans omitted maps as empty inside a
+// configured object. It also handles immediate nested objects of map groups.
+// A wholly omitted group is created only when all its attributes are maps.
+func EmptyOmittedMapsInConfiguredObject() planmodifier.Object {
+	return emptyOmittedMapsInConfiguredObject{}
+}
+
+type emptyOmittedMapsInConfiguredObject struct{}
+
+func (modifier emptyOmittedMapsInConfiguredObject) Description(context.Context) string {
+	return "Plan empty maps for omitted membership in a configured object."
+}
+
+func (modifier emptyOmittedMapsInConfiguredObject) MarkdownDescription(ctx context.Context) string {
+	return modifier.Description(ctx)
+}
+
+func (modifier emptyOmittedMapsInConfiguredObject) PlanModifyObject(
+	ctx context.Context, request planmodifier.ObjectRequest, response *planmodifier.ObjectResponse,
+) {
+	configured, planned := request.ConfigValue, request.PlanValue
+	if configured.IsNull() || configured.IsUnknown() || planned.IsNull() || planned.IsUnknown() {
+		return
+	}
+	value, diagnostics := planOmittedMaps(ctx, configured, planned, true)
+	response.Diagnostics.Append(diagnostics...)
+	if !response.Diagnostics.HasError() {
+		response.PlanValue = value
+	}
+}
+
+func planOmittedMaps(ctx context.Context, configured, planned types.Object, includeGroups bool) (types.Object, diag.Diagnostics) {
+	var diagnostics diag.Diagnostics
+	fields := planned.Attributes()
+	for name, value := range configured.Attributes() {
+		switch value := value.(type) {
+		case types.Map:
+			switch {
+			case value.IsNull():
+				fields[name] = types.MapValueMust(value.ElementType(ctx), nil)
+			case value.IsUnknown():
+				fields[name] = value
+			}
+		case types.Object:
+			if !includeGroups {
+				continue
+			}
+			plannedGroup, ok := fields[name].(types.Object)
+			if !ok {
+				continue
+			}
+			group, groupDiagnostics := planOmittedMapGroup(ctx, value, plannedGroup)
+			diagnostics.Append(groupDiagnostics...)
+			fields[name] = group
+		}
+	}
+	result, resultDiagnostics := types.ObjectValue(planned.AttributeTypes(ctx), fields)
+	diagnostics.Append(resultDiagnostics...)
+	return result, diagnostics
+}
+
+func planOmittedMapGroup(ctx context.Context, configured, planned types.Object) (types.Object, diag.Diagnostics) {
+	switch {
+	case configured.IsUnknown():
+		return configured, nil
+	case configured.IsNull():
+		attributeTypes := planned.AttributeTypes(ctx)
+		if len(attributeTypes) == 0 {
+			return planned, nil
+		}
+		fields := make(map[string]attr.Value, len(attributeTypes))
+		for name, attributeType := range attributeTypes {
+			mapType, ok := attributeType.(types.MapType)
+			if !ok {
+				return planned, nil
+			}
+			fields[name] = types.MapValueMust(mapType.ElemType, nil)
+		}
+		return types.ObjectValue(attributeTypes, fields)
+	case planned.IsUnknown() || planned.IsNull():
+		return planned, nil
+	default:
+		return planOmittedMaps(ctx, configured, planned, false)
+	}
+}
 
 // UseConfiguredDisabledObject prevents computed settings from being carried
 // forward when an object is explicitly disabled, including with {}.

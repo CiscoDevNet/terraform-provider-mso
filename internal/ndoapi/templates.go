@@ -35,6 +35,19 @@ func TemplateFromResponse(templateID string, response *container.Container) (*Te
 	return &Template{id: templateID, object: object}, nil
 }
 
+// L3OutSiteID returns the site containing an L3Out template's nodes.
+func (template *Template) L3OutSiteID() (string, error) {
+	l3out, _, err := MapField(template.object, "l3outTemplate", RequiredField)
+	if err != nil {
+		return "", fmt.Errorf("template %q: %w", template.id, err)
+	}
+	siteID, _, err := StringField(l3out, "siteId", RequiredNonEmptyField)
+	if err != nil {
+		return "", fmt.Errorf("template %q: %w", template.id, err)
+	}
+	return siteID, nil
+}
+
 // Find resolves a model path in the fetched template. Absence is allowed;
 // malformed response fields return an error.
 func (template *Template) Find(path Path) (ResolvedObject, bool, error) {
