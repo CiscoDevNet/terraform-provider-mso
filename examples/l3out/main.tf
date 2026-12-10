@@ -1,4 +1,6 @@
-# Requires Nexus Dashboard 4.1+ (NDO 5.1+) for route-map contexts and separate match/set-rule policies.
+# Run this example on Nexus Dashboard 4.1 through 4.3 (NDO 5.1 through 5.3).
+# Route-map contexts and separate match-rule and set-rule policies require NDO 5.1 or later.
+# The mso_tenant resource supports tenant creation through NDO 5.3.
 terraform {
   required_providers {
     mso = {
@@ -8,10 +10,6 @@ terraform {
 }
 
 provider "mso" {
-  username = "" # <MSO username>
-  password = "" # <MSO pwd>
-  url      = "" # <MSO URL>
-  insecure = true
   platform = "nd"
 }
 
@@ -564,6 +562,43 @@ resource "mso_l3out" "example" {
         authentication_enabled = true
         key_id                 = 7
         key                    = var.node_group_bfd_key
+      }
+    }
+  }
+
+  interface_groups = {
+    ospf = {
+      interface_routing_policy_uuid = mso_tenant_policies_l3out_interface_routing_policy.example.uuid
+      custom_qos_policy_uuid        = mso_tenant_policies_custom_qos_policy.example.uuid
+      qos_priority                  = "level6"
+      netflow_monitor_uuids = {
+        ipv4        = mso_tenant_policies_netflow_monitor.ipv4.uuid
+        ipv6        = mso_tenant_policies_netflow_monitor.ipv6.uuid
+        ce          = mso_tenant_policies_netflow_monitor.ce.uuid
+        unspecified = mso_tenant_policies_netflow_monitor.unspecified.uuid
+      }
+    }
+  }
+
+  nodes = var.routed_interface == null ? null : {
+    (var.routed_interface.node_key) = {
+      node_router_id      = var.routed_interface.router_id
+      node_group_policies = ["edge"]
+      static_routes       = var.routed_interface.static_routes
+      routed_interfaces = {
+        (var.routed_interface.path) = {
+          ipv4_address    = var.routed_interface.ipv4_address
+          ipv6_address    = var.routed_interface.ipv6_address
+          mac             = var.routed_interface.mac
+          mtu             = "inherit"
+          interface_group = "ospf"
+          secondary_ips   = var.routed_interface.secondary_ips
+          bgp_peers = var.routed_interface.bgp_peers == null ? null : {
+            for address, peer in var.routed_interface.bgp_peers : address => merge(peer, {
+              password = lookup(var.bgp_peer_passwords, address, null)
+            })
+          }
+        }
       }
     }
   }
