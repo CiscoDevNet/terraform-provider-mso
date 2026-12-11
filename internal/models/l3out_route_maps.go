@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	datasourceschema "github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -19,6 +20,7 @@ import (
 )
 
 var l3OutRouteMapsAttributeTypes = map[string]attr.Type{
+	"inbound_uuid":                            types.StringType,
 	"outbound_uuid":                           types.StringType,
 	"interleak_uuid":                          types.StringType,
 	"static_route_redistribution_uuid":        types.StringType,
@@ -29,6 +31,7 @@ var l3OutRouteMapsAttributeTypes = map[string]attr.Type{
 // L3OutRouteMapsModel contains the common L3Out route-map references. BGP
 // dampening references are modeled with the BGP settings.
 type L3OutRouteMapsModel struct {
+	InboundUUID                         types.String `tfsdk:"inbound_uuid"`
 	OutboundUUID                        types.String `tfsdk:"outbound_uuid"`
 	InterleakUUID                       types.String `tfsdk:"interleak_uuid"`
 	StaticRouteRedistributionUUID       types.String `tfsdk:"static_route_redistribution_uuid"`
@@ -40,11 +43,13 @@ type l3OutRouteMapReference struct {
 	terraformName string
 	apiName       string
 	value         types.String
+	direct        bool
 }
 
 func (model L3OutRouteMapsModel) references() []l3OutRouteMapReference {
 	return []l3OutRouteMapReference{
-		{terraformName: "outbound_uuid", apiName: "exportRouteMapRef", value: model.OutboundUUID},
+		{terraformName: "inbound_uuid", apiName: "importRouteMapRef", value: model.InboundUUID, direct: true},
+		{terraformName: "outbound_uuid", apiName: "exportRouteMapRef", value: model.OutboundUUID, direct: true},
 		{terraformName: "interleak_uuid", apiName: "interleakRef", value: model.InterleakUUID},
 		{
 			terraformName: "static_route_redistribution_uuid",
@@ -77,12 +82,6 @@ func l3OutRouteMapsModelFromTerraform(ctx context.Context, value types.Object) (
 // l3OutRouteMapObjectsFromNDO reads the common and BGP-specific route-map
 // references together because they share the advancedRouteMapRefs API object.
 func l3OutRouteMapObjectsFromNDO(ctx context.Context, object map[string]any, bgpEnabled bool, previousRouteMaps, previousBGP types.Object) (types.Object, types.Object, error) {
-	outbound, outboundExists, err := ndoapi.StringField(object, "exportRouteMapRef", ndoapi.OptionalField)
-	if err != nil {
-		return types.ObjectNull(l3OutRouteMapsAttributeTypes),
-			types.ObjectNull(l3OutBGPAttributeTypes),
-			err
-	}
 	advanced, _, err := ndoapi.MapField(object, "advancedRouteMapRefs", ndoapi.OptionalField)
 	if err != nil {
 		return types.ObjectNull(l3OutRouteMapsAttributeTypes),
@@ -95,20 +94,22 @@ func l3OutRouteMapObjectsFromNDO(ctx context.Context, object map[string]any, bgp
 			types.ObjectNull(l3OutBGPAttributeTypes),
 			fmt.Errorf("unable to decode previous L3Out route maps: %s", diagnostics.Errors()[0].Detail())
 	}
-	values := map[string]attr.Value{
-		"outbound_uuid": stringFieldOrPreviousEmpty(outbound, outboundExists, previousModel.OutboundUUID),
-	}
-	for _, reference := range (L3OutRouteMapsModel{}).references()[1:] {
-		value, exists, fieldErr := ndoapi.StringField(advanced, reference.apiName, ndoapi.OptionalField)
+	values := make(map[string]attr.Value, len(l3OutRouteMapsAttributeTypes))
+	for _, reference := range previousModel.references() {
+		source := advanced
+		if reference.direct {
+			source = object
+		}
+		value, exists, fieldErr := ndoapi.StringField(source, reference.apiName, ndoapi.OptionalField)
 		if fieldErr != nil {
 			return types.ObjectNull(l3OutRouteMapsAttributeTypes),
 				types.ObjectNull(l3OutBGPAttributeTypes),
-				fmt.Errorf("NDO advancedRouteMapRefs: %w", fieldErr)
+				fmt.Errorf("NDO L3Out route maps: %w", fieldErr)
 		}
 		values[reference.terraformName] = stringFieldOrPreviousEmpty(
 			value,
 			exists,
-			previousRouteMapValue(previousModel, reference.terraformName),
+			reference.value,
 		)
 	}
 	result, diagnostics := types.ObjectValue(l3OutRouteMapsAttributeTypes, values)
@@ -159,15 +160,6 @@ func l3OutRouteMapObjectsFromNDO(ctx context.Context, object map[string]any, bgp
 	return result, bgp, err
 }
 
-func previousRouteMapValue(model L3OutRouteMapsModel, name string) types.String {
-	for _, reference := range model.references() {
-		if reference.terraformName == name {
-			return reference.value
-		}
-	}
-	return types.StringNull()
-}
-
 func stringFieldOrPreviousEmpty(value string, exists bool, previous types.String) types.String {
 	if exists {
 		return types.StringValue(value)
@@ -188,7 +180,7 @@ func l3OutRouteMapPayload(routeMaps L3OutRouteMapsModel, bgp L3OutBGPModel) map[
 		if value == nil || *value == "" {
 			continue
 		}
-		if reference.apiName == "exportRouteMapRef" {
+		if reference.direct {
 			payload[reference.apiName] = *value
 			continue
 		}
@@ -214,6 +206,14 @@ func l3OutRouteMapsResourceSchema() schema.SingleNestedAttribute {
 			objectplanmodifier.UseStateForUnknown(),
 		},
 		Attributes: map[string]schema.Attribute{
+			"inbound_uuid": schema.StringAttribute{
+				Optional: true,
+				Computed: true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+				MarkdownDescription: "UUID of the inbound route-map policy. Requires import route control to be enabled.",
+			},
 			"outbound_uuid": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
@@ -263,6 +263,10 @@ func l3OutRouteMapsDataSourceSchema() datasourceschema.SingleNestedAttribute {
 	return datasourceschema.SingleNestedAttribute{
 		Computed: true,
 		Attributes: map[string]datasourceschema.Attribute{
+			"inbound_uuid": datasourceschema.StringAttribute{
+				Computed:            true,
+				MarkdownDescription: "UUID of the inbound route-map policy, if configured.",
+			},
 			"outbound_uuid": datasourceschema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "UUID of the outbound route-map policy, if configured.",
@@ -289,12 +293,6 @@ func l3OutRouteMapsDataSourceSchema() datasourceschema.SingleNestedAttribute {
 }
 
 func setL3OutRouteMapOperations(operations *ndoapi.PatchOperations, existing map[string]any, routeMaps L3OutRouteMapsModel, bgp L3OutBGPModel) error {
-	for _, reference := range routeMaps.references() {
-		if reference.apiName == "exportRouteMapRef" {
-			operations.SetString(reference.apiName, tfplugin.KnownStringPointer(reference.value), nil, true)
-		}
-	}
-
 	advanced, _, err := ndoapi.MapField(existing, "advancedRouteMapRefs", ndoapi.OptionalField)
 	if err != nil {
 		return fmt.Errorf("NDO L3Out: %w", err)
@@ -304,12 +302,13 @@ func setL3OutRouteMapOperations(operations *ndoapi.PatchOperations, existing map
 		updated = make(map[string]any)
 	}
 	changed := false
-	for _, reference := range routeMaps.references()[1:] {
-		changed = applyRouteMapReference(
-			updated,
-			reference.apiName,
-			tfplugin.KnownStringPointer(reference.value),
-		) || changed
+	for _, reference := range routeMaps.references() {
+		value := tfplugin.KnownStringPointer(reference.value)
+		if reference.direct {
+			operations.SetString(reference.apiName, value, nil, true)
+		} else {
+			changed = applyRouteMapReference(updated, reference.apiName, value) || changed
+		}
 	}
 	changed = applyRouteMapReference(
 		updated,
@@ -329,6 +328,45 @@ func setL3OutRouteMapOperations(operations *ndoapi.PatchOperations, existing map
 		}
 	}
 	return nil
+}
+
+func validateL3OutInboundRouteMap(
+	existing map[string]any, inbound *string, importControl *bool, diagnostics *diag.Diagnostics,
+) {
+	if (inbound == nil && importControl == nil) || (inbound != nil && *inbound == "") ||
+		(importControl != nil && *importControl) {
+		return
+	}
+	if inbound != nil {
+		if importControl == nil {
+			enabled, _, err := ndoapi.BoolField(existing, "importRouteControl", ndoapi.OptionalField)
+			if err != nil {
+				diagnostics.AddError("Failed to Read L3Out Import Route Control", err.Error())
+				return
+			}
+			if enabled {
+				return
+			}
+		}
+		diagnostics.AddAttributeError(
+			path.Root("route_maps").AtName("inbound_uuid"),
+			"Invalid L3Out Inbound Route Map",
+			"An inbound route map requires import_route_control_enabled = true.",
+		)
+		return
+	}
+	current, _, err := ndoapi.StringField(existing, "importRouteMapRef", ndoapi.OptionalField)
+	if err != nil {
+		diagnostics.AddError("Failed to Read L3Out Inbound Route Map", err.Error())
+		return
+	}
+	if current != "" {
+		diagnostics.AddAttributeError(
+			path.Root("import_route_control_enabled"),
+			"Invalid L3Out Import Route Control",
+			"Clear route_maps.inbound_uuid before or in the same update that disables import route control.",
+		)
+	}
 }
 
 func applyRouteMapReference(advanced map[string]any, name string, value *string) bool {

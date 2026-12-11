@@ -2,15 +2,165 @@ package tfplugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/mapvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
+
+func TestValidateString(t *testing.T) {
+	const summary = "Invalid key"
+	const detail = "The key must contain a slash."
+	key := path.Root("items").AtMapKey("bad")
+	calls := 0
+	rule := ValidateString(summary, "Validate the key format.", func(value string) error {
+		calls++
+		if value == "bad" {
+			return errors.New(detail)
+		}
+		return nil
+	})
+	for _, value := range []types.String{types.StringNull(), types.StringUnknown()} {
+		response := &validator.StringResponse{}
+		rule.ValidateString(t.Context(), validator.StringRequest{Path: key, ConfigValue: value}, response)
+		if response.Diagnostics.HasError() || calls != 0 {
+			t.Fatalf("unexpected validation for %v: %v", value, response.Diagnostics)
+		}
+	}
+
+	response := &validator.MapResponse{}
+	mapvalidator.KeysAre(rule).ValidateMap(t.Context(), validator.MapRequest{
+		Path: path.Root("items"),
+		ConfigValue: types.MapValueMust(types.StringType, map[string]attr.Value{
+			"good/key": types.StringNull(),
+			"bad":      types.StringUnknown(),
+		}),
+	}, response)
+	if calls != 2 || len(response.Diagnostics.Errors()) != 1 {
+		t.Fatalf("expected validation for two keys and one error, got %d calls and %v", calls, response.Diagnostics)
+	}
+	diagnostic, ok := response.Diagnostics.Errors()[0].(diag.DiagnosticWithPath)
+	if !ok || !diagnostic.Path().Equal(key) || diagnostic.Summary() != summary || diagnostic.Detail() != detail {
+		t.Fatalf("unexpected key diagnostic: %#v", response.Diagnostics.Errors()[0])
+	}
+}
+
+func TestIPAddressOrPrefix(t *testing.T) {
+	const summary = "Invalid address"
+	const detail = "Use an IP address with an optional prefix."
+	addressPath := path.Root("addresses")
+	rule := IPAddressOrPrefix(summary, detail)
+	for _, test := range []struct {
+		value string
+		valid bool
+	}{
+		{value: "192.0.2.1", valid: true},
+		{value: "192.0.2.1/24", valid: true},
+		{value: "2001:db8::1", valid: true},
+		{value: "2001:db8::1/64", valid: true},
+		{value: "fe80::1%eth0"},
+		{value: "fe80::1%eth0/64"},
+		{value: "192.0.2.1/33"},
+		{value: "2001:db8::1/129"},
+		{value: " 192.0.2.1"},
+		{value: ""},
+	} {
+		t.Run(test.value, func(t *testing.T) {
+			response := &validator.StringResponse{}
+			rule.ValidateString(t.Context(), validator.StringRequest{
+				Path: addressPath, ConfigValue: types.StringValue(test.value),
+			}, response)
+			if test.valid {
+				if response.Diagnostics.HasError() {
+					t.Fatalf("unexpected diagnostics: %v", response.Diagnostics)
+				}
+				return
+			}
+			if len(response.Diagnostics.Errors()) != 1 {
+				t.Fatalf("expected one address error, got %v", response.Diagnostics)
+			}
+			diagnostic := response.Diagnostics.Errors()[0]
+			if diagnostic.Summary() != summary || diagnostic.Detail() != detail {
+				t.Fatalf("unexpected address diagnostic: %v", diagnostic)
+			}
+		})
+	}
+}
+
+func TestValidateMapEntries(t *testing.T) {
+	mapPath := path.Root("groups").AtMapKey("edge").AtName("entries")
+	entries := map[string]attr.Value{
+		"a/b": types.StringUnknown(),
+		"c":   types.StringNull(),
+		"d":   types.StringValue("known"),
+	}
+	var visited []string
+	rule := ValidateMapEntries("Check each entry.", func(key string, value attr.Value, entryPath path.Path, diagnostics *diag.Diagnostics) {
+		visited = append(visited, key)
+		if !value.Equal(entries[key]) || !entryPath.Equal(mapPath.AtMapKey(key)) {
+			t.Fatalf("unexpected callback for %q at %s with value %v", key, entryPath, value)
+		}
+		if key == "d" {
+			diagnostics.AddAttributeError(entryPath.AtName("setting"), "Invalid setting", "Unexpected setting.")
+		}
+	})
+	for _, value := range []types.Map{types.MapNull(types.StringType), types.MapUnknown(types.StringType)} {
+		response := &validator.MapResponse{}
+		rule.ValidateMap(t.Context(), validator.MapRequest{Path: mapPath, ConfigValue: value}, response)
+		if response.Diagnostics.HasError() || len(visited) > 0 {
+			t.Fatalf("unexpected validation for %v: %v", value, response.Diagnostics)
+		}
+	}
+
+	response := &validator.MapResponse{}
+	rule.ValidateMap(t.Context(), validator.MapRequest{
+		Path: mapPath, ConfigValue: types.MapValueMust(types.StringType, entries),
+	}, response)
+	if !slices.Equal(visited, []string{"a/b", "c", "d"}) || len(response.Diagnostics.Errors()) != 1 {
+		t.Fatalf("unexpected validation: visited %v, diagnostics %v", visited, response.Diagnostics)
+	}
+	diagnostic, ok := response.Diagnostics.Errors()[0].(diag.DiagnosticWithPath)
+	if !ok || !diagnostic.Path().Equal(mapPath.AtMapKey("d").AtName("setting")) {
+		t.Fatalf("unexpected map entry diagnostic: %#v", response.Diagnostics.Errors()[0])
+	}
+}
+
+func TestNoNullListValues(t *testing.T) {
+	listPath := path.Root("nodes").AtMapKey("1/101").AtName("node_group_policies")
+	rule := NoNullListValues()
+	for _, value := range []types.List{
+		types.ListNull(types.StringType),
+		types.ListUnknown(types.StringType),
+		types.ListValueMust(types.StringType, nil),
+		types.ListValueMust(types.StringType, []attr.Value{types.StringUnknown()}),
+	} {
+		response := &validator.ListResponse{}
+		rule.ValidateList(t.Context(), validator.ListRequest{Path: listPath, ConfigValue: value}, response)
+		if response.Diagnostics.HasError() {
+			t.Fatalf("unexpected validation for %v: %v", value, response.Diagnostics)
+		}
+	}
+
+	response := &validator.ListResponse{}
+	rule.ValidateList(t.Context(), validator.ListRequest{
+		Path:        listPath,
+		ConfigValue: types.ListValueMust(types.StringType, []attr.Value{types.StringUnknown(), types.StringNull()}),
+	}, response)
+	if len(response.Diagnostics.Errors()) != 1 {
+		t.Fatalf("expected one null element diagnostic, got %v", response.Diagnostics)
+	}
+	diagnostic, ok := response.Diagnostics.Errors()[0].(diag.DiagnosticWithPath)
+	if !ok || !diagnostic.Path().Equal(listPath.AtListIndex(1)) {
+		t.Fatalf("unexpected null element diagnostic: %#v", response.Diagnostics.Errors()[0])
+	}
+}
 
 func TestRequireAttributesWhenEnabled(t *testing.T) {
 	attributeTypes := map[string]attr.Type{"enabled": types.BoolType, "area_id": types.StringType}

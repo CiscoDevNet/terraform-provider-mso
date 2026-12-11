@@ -90,7 +90,8 @@ func (r *L3OutResource) Create(ctx context.Context, request resource.CreateReque
 		return
 	}
 
-	payload := plan.ToPayload(ctx, configuration, &response.Diagnostics)
+	resolvePortChannelInterface := newL3OutPortChannelInterfaceResolver(ctx, r.client, plan.TemplateID.ValueString(), nil)
+	payload := plan.ToPayload(ctx, configuration, resolvePortChannelInterface, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
@@ -156,16 +157,9 @@ func (r *L3OutResource) Update(ctx context.Context, request resource.UpdateReque
 	if response.Diagnostics.HasError() {
 		return
 	}
-	_, resolved, found, err := getL3OutResourceModel(
-		ctx,
-		r.client,
-		plan.TemplateID.ValueString(),
-		state.Path(),
-		state,
-	)
+	templateID := plan.TemplateID.ValueString()
+	template, resolved, found, err := getL3OutTemplateObject(r.client, templateID, state.Path())
 	if err != nil {
-		// Terraform normally refreshes the resource before Update. This is a
-		// defensive error path for a template read or decode failure during the update.
 		response.Diagnostics.AddError(l3OutDiagnosticTitle(err, ""), err.Error())
 		return
 	}
@@ -183,7 +177,20 @@ func (r *L3OutResource) Update(ctx context.Context, request resource.UpdateReque
 		return
 	}
 
-	operations := models.BuildPatchOperations(ctx, resolved, plan, configuration, state, &response.Diagnostics)
+	resolvePortChannelInterface := newL3OutPortChannelInterfaceResolver(ctx, r.client, templateID, template)
+	var current models.L3OutModel
+	if err := current.SetFromNDOObject(ctx, templateID, resolved.Object, state, resolvePortChannelInterface); err != nil {
+		response.Diagnostics.AddError(l3OutReadDiagnosticTitle(err, true), err.Error())
+		return
+	}
+	operations := models.BuildPatchOperations(
+		ctx, resolved, plan, configuration, state, resolvePortChannelInterface, &response.Diagnostics,
+	)
+	if response.Diagnostics.HasError() {
+		return
+	}
+	plan.PreserveNodeGroupKeys(ctx, state, &response.Diagnostics)
+	plan.PreserveInterfaceGroupKeys(ctx, state, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
@@ -192,7 +199,7 @@ func (r *L3OutResource) Update(ctx context.Context, request resource.UpdateReque
 	// with the new plan to update state without another API request.
 	if len(operations.Operations()) == 0 {
 		var data models.L3OutModel
-		if err := data.SetFromNDOObject(ctx, plan.TemplateID.ValueString(), resolved.Object, plan); err != nil {
+		if err := data.SetFromNDOObject(ctx, templateID, resolved.Object, plan, resolvePortChannelInterface); err != nil {
 			response.Diagnostics.AddError("Failed to Read L3Out After Apply", err.Error())
 			return
 		}
@@ -319,28 +326,101 @@ func l3OutDiagnosticTitle(err error, missingChildTitle string) string {
 	return "Failed to Read L3Out Template"
 }
 
-// getL3OutResourceModel also returns the resolved raw object and patch path
-// needed to update the L3Out without another template lookup.
-func getL3OutResourceModel(ctx context.Context, msoClient *client.Client, templateID string, path ndoapi.Path, previousL3OutModel models.L3OutModel) (models.L3OutModel, ndoapi.ResolvedObject, bool, error) {
-	l3OutTemplate, err := ndoapi.GetTemplate(msoClient, templateID)
-	if err != nil {
-		return models.L3OutModel{}, ndoapi.ResolvedObject{}, false, err
+func l3OutReadDiagnosticTitle(err error, found bool) string {
+	var resolutionErr *l3OutPortChannelResolutionError
+	if errors.As(err, &resolutionErr) {
+		return "Failed to Resolve L3Out PC/VPC Interface"
 	}
+	if found {
+		return "Failed to Decode L3Out"
+	}
+	return l3OutDiagnosticTitle(err, "")
+}
 
-	resolved, found, err := l3OutTemplate.Find(path)
-	if err != nil {
-		return models.L3OutModel{}, ndoapi.ResolvedObject{}, false, err
+func getL3OutResourceModel(
+	ctx context.Context,
+	msoClient *client.Client,
+	templateID string,
+	path ndoapi.Path,
+	previousL3OutModel models.L3OutModel,
+) (models.L3OutModel, ndoapi.ResolvedObject, bool, error) {
+	template, resolved, found, err := getL3OutTemplateObject(msoClient, templateID, path)
+	if err != nil || !found {
+		return models.L3OutModel{}, resolved, found, err
 	}
-	if !found {
-		return models.L3OutModel{}, ndoapi.ResolvedObject{}, false, nil
-	}
-
+	resolvePortChannelInterface := newL3OutPortChannelInterfaceResolver(ctx, msoClient, templateID, template)
 	var data models.L3OutModel
-	if err := data.SetFromNDOObject(ctx, templateID, resolved.Object, previousL3OutModel); err != nil {
+	if err := data.SetFromNDOObject(ctx, templateID, resolved.Object, previousL3OutModel, resolvePortChannelInterface); err != nil {
 		return models.L3OutModel{}, resolved, true, err
 	}
-
 	return data, resolved, true, nil
+}
+
+func getL3OutTemplateObject(
+	msoClient *client.Client, templateID string, path ndoapi.Path,
+) (*ndoapi.Template, ndoapi.ResolvedObject, bool, error) {
+	template, err := ndoapi.GetTemplate(msoClient, templateID)
+	if err != nil {
+		return nil, ndoapi.ResolvedObject{}, false, err
+	}
+	resolved, found, err := template.Find(path)
+	return template, resolved, found, err
+}
+
+type l3OutPortChannelResolutionError struct {
+	policyType ndoapi.SitePolicyType
+	uuid       string
+	cause      error
+}
+
+func (err *l3OutPortChannelResolutionError) Error() string {
+	return fmt.Sprintf("resolve %s reference %q: %v", err.policyType, err.uuid, err.cause)
+}
+
+func (err *l3OutPortChannelResolutionError) Unwrap() error {
+	return err.cause
+}
+
+func newL3OutPortChannelInterfaceResolver(
+	ctx context.Context, msoClient *client.Client, templateID string, template *ndoapi.Template,
+) models.L3OutPortChannelInterfaceResolver {
+	type reference struct {
+		policyType ndoapi.SitePolicyType
+		uuid       string
+	}
+	resolved := make(map[reference]models.SitePortChannelInterfaceModel)
+	var siteID string
+	return func(policyType ndoapi.SitePolicyType, uuid string) (models.SitePortChannelInterfaceModel, error) {
+		key := reference{policyType: policyType, uuid: uuid}
+		if portChannelInterface, ok := resolved[key]; ok {
+			return portChannelInterface, nil
+		}
+		if siteID == "" {
+			var err error
+			if template == nil {
+				template, err = ndoapi.GetTemplate(msoClient, templateID)
+				if err != nil {
+					return models.SitePortChannelInterfaceModel{}, err
+				}
+			}
+			siteID, err = template.L3OutSiteID()
+			if err != nil {
+				return models.SitePortChannelInterfaceModel{}, err
+			}
+		}
+		object, err := ndoapi.GetSitePolicy(ctx, msoClient, siteID, policyType, uuid)
+		var portChannelInterface models.SitePortChannelInterfaceModel
+		if err == nil {
+			err = portChannelInterface.SetFromNDOObject(policyType, object)
+		}
+		if err != nil {
+			return models.SitePortChannelInterfaceModel{}, &l3OutPortChannelResolutionError{
+				policyType: policyType, uuid: uuid, cause: err,
+			}
+		}
+		resolved[key] = portChannelInterface
+		return portChannelInterface, nil
+	}
 }
 
 // refreshState uses a successful PATCH response when afterPatch is true,
@@ -355,7 +435,7 @@ func (r *L3OutResource) refreshState(ctx context.Context, previousL3OutModel mod
 	if afterPatch {
 		l3OutTemplate, err := ndoapi.TemplateFromResponse(templateID, patchResponse)
 		if err == nil {
-			uuid, err = setL3OutStateFromTemplate(
+			uuid, _, err = r.setL3OutStateFromTemplate(
 				ctx, l3OutTemplate, uuid, previousL3OutModel, state, identity, diagnostics,
 			)
 		}
@@ -365,9 +445,11 @@ func (r *L3OutResource) refreshState(ctx context.Context, previousL3OutModel mod
 		patchError = err
 	}
 
-	l3OutTemplate, err := ndoapi.GetTemplate(r.client, templateID)
+	l3OutTemplate, templateErr := ndoapi.GetTemplate(r.client, templateID)
+	err := templateErr
+	var found bool
 	if err == nil {
-		_, err = setL3OutStateFromTemplate(
+		_, found, err = r.setL3OutStateFromTemplate(
 			ctx, l3OutTemplate, uuid, previousL3OutModel, state, identity, diagnostics,
 		)
 	}
@@ -385,12 +467,7 @@ func (r *L3OutResource) refreshState(ctx context.Context, previousL3OutModel mod
 		return
 	}
 	if !afterPatch {
-		var missingPath *ndoapi.TemplatePathNotFoundError
-		if errors.Is(err, ndoapi.ErrNotFound) || errors.As(err, &missingPath) {
-			state.RemoveResource(ctx)
-			return
-		}
-		diagnostics.AddError(l3OutDiagnosticTitle(err, ""), err.Error())
+		handleL3OutReadError(ctx, templateErr, err, found, state, diagnostics)
 		return
 	}
 	diagnostics.AddError(
@@ -403,23 +480,43 @@ func (r *L3OutResource) refreshState(ctx context.Context, previousL3OutModel mod
 	)
 }
 
+func handleL3OutReadError(
+	ctx context.Context, templateErr, err error, found bool, state *tfsdk.State, diagnostics *diag.Diagnostics,
+) {
+	var missingPath *ndoapi.TemplatePathNotFoundError
+	if errors.Is(templateErr, ndoapi.ErrNotFound) || (!found && errors.As(err, &missingPath)) {
+		state.RemoveResource(ctx)
+		return
+	}
+	diagnostics.AddError(l3OutReadDiagnosticTitle(err, found), err.Error())
+}
+
 // setL3OutStateFromTemplate resolves and decodes one object. The state writer
 // preserves confirmed identity if decoding fails, and the returned UUID pins
 // any fallback lookup to the same object.
-func setL3OutStateFromTemplate(ctx context.Context, l3OutTemplate *ndoapi.Template, uuid string, previousL3OutModel models.L3OutModel, state *tfsdk.State, identity *tfsdk.ResourceIdentity, diagnostics *diag.Diagnostics) (string, error) {
+func (r *L3OutResource) setL3OutStateFromTemplate(
+	ctx context.Context,
+	l3OutTemplate *ndoapi.Template,
+	uuid string,
+	previousL3OutModel models.L3OutModel,
+	state *tfsdk.State,
+	identity *tfsdk.ResourceIdentity,
+	diagnostics *diag.Diagnostics,
+) (string, bool, error) {
 	resolved, err := l3OutTemplate.FindRequired(models.NewL3OutPath(uuid, previousL3OutModel.Name.ValueString()))
 	if err != nil {
-		return uuid, err
+		return uuid, false, err
 	}
 
 	templateID := previousL3OutModel.TemplateID.ValueString()
 	var data models.L3OutModel
-	decodeErr := data.SetFromNDOObject(ctx, templateID, resolved.Object, previousL3OutModel)
+	resolvePortChannelInterface := newL3OutPortChannelInterfaceResolver(ctx, r.client, templateID, l3OutTemplate)
+	decodeErr := data.SetFromNDOObject(ctx, templateID, resolved.Object, previousL3OutModel, resolvePortChannelInterface)
 	if uuid == "" {
 		uuid = data.UUID.ValueString()
 	}
 	setL3OutResourceState(ctx, data, decodeErr, state, identity, diagnostics)
-	return uuid, decodeErr
+	return uuid, true, decodeErr
 }
 
 // setL3OutResourceState records confirmed identity first, retaining it if full

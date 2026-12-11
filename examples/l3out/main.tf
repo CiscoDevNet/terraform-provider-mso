@@ -1,4 +1,6 @@
-# Requires Nexus Dashboard 4.1+ (NDO 5.1+) for route-map contexts and separate match/set-rule policies.
+# Run this example on Nexus Dashboard 4.1 through 4.3 (NDO 5.1 through 5.3).
+# Route-map contexts and separate match-rule and set-rule policies require NDO 5.1 or later.
+# The mso_tenant resource supports tenant creation through NDO 5.3.
 terraform {
   required_providers {
     mso = {
@@ -8,10 +10,6 @@ terraform {
 }
 
 provider "mso" {
-  username = "" # <MSO username>
-  password = "" # <MSO pwd>
-  url      = "" # <MSO URL>
-  insecure = true
   platform = "nd"
 }
 
@@ -100,6 +98,43 @@ resource "mso_tenant_policies_route_map_policy_route_control_context" "outbound"
   match_rule_uuids      = [mso_tenant_policies_match_rule_policy.outbound.uuid]
 }
 
+resource "mso_tenant_policies_match_rule_policy" "inbound" {
+  template_id = mso_template.tenant_policies.id
+  name        = "example_l3out_inbound_match"
+
+  match_prefix {
+    prefix      = "198.51.100.0/24"
+    description = "Example IPv4 prefix to accept"
+  }
+
+  match_prefix {
+    prefix      = "2001:db8:20::/64"
+    description = "Example IPv6 prefix to accept"
+  }
+
+  # Prevent concurrent match-rule deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_match_rule_policy.outbound]
+}
+
+resource "mso_tenant_policies_route_map_policy_route_control" "inbound" {
+  template_id = mso_template.tenant_policies.id
+  name        = "example_l3out_inbound"
+  description = "Permit the explicitly listed IPv4 and IPv6 prefixes for import"
+  match_type  = "prefix_and_routing_policy"
+
+  # Prevent concurrent route-map policy deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_route_map_policy_route_control.outbound]
+}
+
+resource "mso_tenant_policies_route_map_policy_route_control_context" "inbound" {
+  template_id           = mso_tenant_policies_route_map_policy_route_control.inbound.template_id
+  route_map_policy_uuid = mso_tenant_policies_route_map_policy_route_control.inbound.uuid
+  name                  = "accept-example-prefixes"
+  order                 = 0
+  action                = "permit"
+  match_rule_uuids      = [mso_tenant_policies_match_rule_policy.inbound.uuid]
+}
+
 resource "mso_tenant_policies_match_rule_policy" "interleak" {
   template_id = mso_template.tenant_policies.id
   name        = "example_l3out_interleak_match"
@@ -110,7 +145,7 @@ resource "mso_tenant_policies_match_rule_policy" "interleak" {
   }
 
   # Prevent concurrent match-rule deletes from using stale NDO array indices.
-  depends_on = [mso_tenant_policies_match_rule_policy.outbound]
+  depends_on = [mso_tenant_policies_match_rule_policy.inbound]
 }
 
 resource "mso_tenant_policies_route_map_policy_route_control" "interleak" {
@@ -120,7 +155,7 @@ resource "mso_tenant_policies_route_map_policy_route_control" "interleak" {
   match_type  = "routing_policy_only"
 
   # Prevent concurrent route-map policy deletes from using stale NDO array indices.
-  depends_on = [mso_tenant_policies_route_map_policy_route_control.outbound]
+  depends_on = [mso_tenant_policies_route_map_policy_route_control.inbound]
 }
 
 resource "mso_tenant_policies_route_map_policy_route_control_context" "interleak" {
@@ -351,6 +386,154 @@ resource "mso_tenant_policies_route_map_policy_route_control_context" "dampening
   match_rule_uuids      = [mso_tenant_policies_match_rule_policy.dampening_ipv6.uuid]
 }
 
+resource "mso_tenant_policies_l3out_node_routing_policy" "example" {
+  template_id = mso_template.tenant_policies.id
+  name        = "example_l3out_node_routing"
+  description = "BGP node and multi-hop BFD settings for the edge node group"
+
+  bgp_best_path_control {
+    as_path_multipath_relax = true
+  }
+
+  bfd_multi_hop_settings {
+    admin_state           = "enabled"
+    detection_multiplier  = 3
+    min_receive_interval  = 250
+    min_transmit_interval = 250
+  }
+
+  bgp_node_settings {
+    graceful_restart_helper = true
+    keep_alive_interval     = 60
+    hold_interval           = 180
+    stale_interval          = 300
+    max_as_limit            = 0
+  }
+}
+
+# Keep this example's interface policies separate after a route-context parsing error with a shared template.
+resource "mso_template" "interface_policies" {
+  template_name = "example_l3out_interface_policies"
+  template_type = "tenant"
+  tenant_id     = mso_tenant.example.id
+  sites         = [data.mso_site.example.id]
+}
+
+resource "mso_tenant_policies_custom_qos_policy" "example" {
+  template_id = mso_template.interface_policies.id
+  name        = "example_custom_qos"
+
+  dscp_mappings {
+    dscp_from    = "expedited_forwarding"
+    dscp_to      = "expedited_forwarding"
+    dscp_target  = "expedited_forwarding"
+    target_cos   = "voice"
+    qos_priority = "level6"
+  }
+}
+
+resource "mso_tenant_policies_l3out_interface_routing_policy" "example" {
+  template_id = mso_template.interface_policies.id
+  name        = "example_interface_routing"
+
+  bfd_settings {
+    admin_state           = "enabled"
+    detection_multiplier  = 3
+    min_receive_interval  = 50
+    min_transmit_interval = 50
+    echo_receive_interval = 50
+    echo_admin_state      = "enabled"
+    interface_control     = false
+  }
+
+  bfd_multi_hop_settings {
+    admin_state           = "enabled"
+    detection_multiplier  = 3
+    min_receive_interval  = 250
+    min_transmit_interval = 250
+  }
+
+  ospf_interface_settings {
+    network_type          = "point_to_point"
+    priority              = 100
+    cost_of_interface     = 10
+    hello_interval        = 10
+    dead_interval         = 40
+    retransmit_interval   = 5
+    transmit_delay        = 1
+    advertise_subnet      = true
+    bfd                   = true
+    mtu_ignore            = false
+    passive_participation = false
+  }
+}
+
+resource "mso_tenant_policies_netflow_exporter" "example" {
+  template_id = mso_template.interface_policies.id
+  name        = "example_netflow_exporter"
+}
+
+resource "mso_tenant_policies_netflow_record" "ipv4" {
+  template_id      = mso_template.interface_policies.id
+  name             = "example_ipv4_record"
+  match_parameters = ["source_ipv4", "destination_ipv4", "source_port", "destination_port", "ip_protocol"]
+}
+
+resource "mso_tenant_policies_netflow_record" "ipv6" {
+  template_id      = mso_template.interface_policies.id
+  name             = "example_ipv6_record"
+  match_parameters = ["source_ipv6", "destination_ipv6", "source_port", "destination_port", "ip_protocol"]
+
+  # Serialize changes to sibling records in the same NDO array.
+  depends_on = [mso_tenant_policies_netflow_record.ipv4]
+}
+
+resource "mso_tenant_policies_netflow_record" "ethernet" {
+  template_id      = mso_template.interface_policies.id
+  name             = "example_ethernet_record"
+  match_parameters = ["source_mac", "destination_mac", "ethertype"]
+
+  # Serialize changes to sibling records in the same NDO array.
+  depends_on = [mso_tenant_policies_netflow_record.ipv6]
+}
+
+resource "mso_tenant_policies_netflow_monitor" "ipv4" {
+  template_id            = mso_template.interface_policies.id
+  name                   = "example_ipv4_monitor"
+  netflow_record_uuid    = mso_tenant_policies_netflow_record.ipv4.uuid
+  netflow_exporter_uuids = [mso_tenant_policies_netflow_exporter.example.uuid]
+}
+
+resource "mso_tenant_policies_netflow_monitor" "ipv6" {
+  template_id            = mso_template.interface_policies.id
+  name                   = "example_ipv6_monitor"
+  netflow_record_uuid    = mso_tenant_policies_netflow_record.ipv6.uuid
+  netflow_exporter_uuids = [mso_tenant_policies_netflow_exporter.example.uuid]
+
+  # Serialize changes to sibling monitors in the same NDO array.
+  depends_on = [mso_tenant_policies_netflow_monitor.ipv4]
+}
+
+resource "mso_tenant_policies_netflow_monitor" "ce" {
+  template_id            = mso_template.interface_policies.id
+  name                   = "example_ce_monitor"
+  netflow_record_uuid    = mso_tenant_policies_netflow_record.ethernet.uuid
+  netflow_exporter_uuids = [mso_tenant_policies_netflow_exporter.example.uuid]
+
+  # Serialize changes to sibling monitors in the same NDO array.
+  depends_on = [mso_tenant_policies_netflow_monitor.ipv6]
+}
+
+resource "mso_tenant_policies_netflow_monitor" "unspecified" {
+  template_id            = mso_template.interface_policies.id
+  name                   = "example_unspecified_monitor"
+  netflow_record_uuid    = mso_tenant_policies_netflow_record.ethernet.uuid
+  netflow_exporter_uuids = [mso_tenant_policies_netflow_exporter.example.uuid]
+
+  # Serialize changes to sibling monitors in the same NDO array.
+  depends_on = [mso_tenant_policies_netflow_monitor.ce]
+}
+
 resource "mso_template" "l3out" {
   template_name = "example_l3out_template"
   template_type = "l3out"
@@ -369,7 +552,59 @@ resource "mso_l3out" "example" {
   import_route_control_enabled = true
   originate_default_route      = "in_addition"
 
+  node_groups = {
+    edge = {
+      description              = "Edge node group"
+      node_routing_policy_uuid = mso_tenant_policies_l3out_node_routing_policy.example.uuid
+      target_dscp              = "cs5"
+      bfd_multi_hop = {
+        enabled                = true
+        authentication_enabled = true
+        key_id                 = 7
+        key                    = var.node_group_bfd_key
+      }
+    }
+  }
+
+  interface_groups = {
+    ospf = {
+      interface_routing_policy_uuid = mso_tenant_policies_l3out_interface_routing_policy.example.uuid
+      custom_qos_policy_uuid        = mso_tenant_policies_custom_qos_policy.example.uuid
+      qos_priority                  = "level6"
+      netflow_monitor_uuids = {
+        ipv4        = mso_tenant_policies_netflow_monitor.ipv4.uuid
+        ipv6        = mso_tenant_policies_netflow_monitor.ipv6.uuid
+        ce          = mso_tenant_policies_netflow_monitor.ce.uuid
+        unspecified = mso_tenant_policies_netflow_monitor.unspecified.uuid
+      }
+    }
+  }
+
+  nodes = var.routed_interface == null ? null : {
+    (var.routed_interface.node_key) = {
+      node_router_id      = var.routed_interface.router_id
+      node_group_policies = ["edge"]
+      static_routes       = var.routed_interface.static_routes
+      routed_interfaces = {
+        (var.routed_interface.path) = {
+          ipv4_address    = var.routed_interface.ipv4_address
+          ipv6_address    = var.routed_interface.ipv6_address
+          mac             = var.routed_interface.mac
+          mtu             = "inherit"
+          interface_group = "ospf"
+          secondary_ips   = var.routed_interface.secondary_ips
+          bgp_peers = var.routed_interface.bgp_peers == null ? null : {
+            for address, peer in var.routed_interface.bgp_peers : address => merge(peer, {
+              password = lookup(var.bgp_peer_passwords, address, null)
+            })
+          }
+        }
+      }
+    }
+  }
+
   route_maps = {
+    inbound_uuid                            = mso_tenant_policies_route_map_policy_route_control_context.inbound.route_map_policy_uuid
     outbound_uuid                           = mso_tenant_policies_route_map_policy_route_control_context.outbound.route_map_policy_uuid
     interleak_uuid                          = mso_tenant_policies_route_map_policy_route_control_context.interleak.route_map_policy_uuid
     static_route_redistribution_uuid        = mso_tenant_policies_route_map_policy_route_control_context.static_redistribution.route_map_policy_uuid

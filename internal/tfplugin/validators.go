@@ -2,15 +2,120 @@ package tfplugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
+
+// ValidateString applies check to a known string and uses its error as the
+// diagnostic detail.
+func ValidateString(summary, description string, check func(string) error) validator.String {
+	return checkedString{summary: summary, description: description, check: check}
+}
+
+type checkedString struct {
+	summary     string
+	description string
+	check       func(string) error
+}
+
+func (checked checkedString) Description(context.Context) string {
+	return checked.description
+}
+
+func (checked checkedString) MarkdownDescription(ctx context.Context) string {
+	return checked.Description(ctx)
+}
+
+func (checked checkedString) ValidateString(_ context.Context, request validator.StringRequest, response *validator.StringResponse) {
+	if request.ConfigValue.IsNull() || request.ConfigValue.IsUnknown() {
+		return
+	}
+	if err := checked.check(request.ConfigValue.ValueString()); err != nil {
+		response.Diagnostics.AddAttributeError(request.Path, checked.summary, err.Error())
+	}
+}
+
+// IPAddressOrPrefix accepts an IPv4 or IPv6 address with an optional CIDR
+// prefix length. IPv6 zone identifiers are rejected.
+func IPAddressOrPrefix(summary, description string) validator.String {
+	return ValidateString(summary, description, func(value string) error {
+		if strings.ContainsRune(value, '/') {
+			if _, err := netip.ParsePrefix(value); err == nil {
+				return nil
+			}
+		} else if addr, err := netip.ParseAddr(value); err == nil && addr.Zone() == "" {
+			return nil
+		}
+		return errors.New(description)
+	})
+}
+
+// ValidateMapEntries passes each configured entry and its path to check.
+// Known keys are checked even when their corresponding values are unknown
+// or null, so check can validate keys independently of their values.
+func ValidateMapEntries(
+	description string, check func(key string, value attr.Value, entryPath path.Path, diagnostics *diag.Diagnostics),
+) validator.Map {
+	return checkedMapEntries{description: description, check: check}
+}
+
+type checkedMapEntries struct {
+	description string
+	check       func(key string, value attr.Value, entryPath path.Path, diagnostics *diag.Diagnostics)
+}
+
+func (checked checkedMapEntries) Description(context.Context) string {
+	return checked.description
+}
+
+func (checked checkedMapEntries) MarkdownDescription(ctx context.Context) string {
+	return checked.Description(ctx)
+}
+
+func (checked checkedMapEntries) ValidateMap(_ context.Context, request validator.MapRequest, response *validator.MapResponse) {
+	if request.ConfigValue.IsNull() || request.ConfigValue.IsUnknown() {
+		return
+	}
+	entries := request.ConfigValue.Elements()
+	for _, key := range slices.Sorted(maps.Keys(entries)) {
+		checked.check(key, entries[key], request.Path.AtMapKey(key), &response.Diagnostics)
+	}
+}
+
+// NoNullListValues rejects null list elements and allows unknown values to resolve.
+func NoNullListValues() validator.List {
+	return noNullListValues{}
+}
+
+type noNullListValues struct{}
+
+func (noNullListValues) Description(context.Context) string {
+	return "List elements must not be null."
+}
+
+func (check noNullListValues) MarkdownDescription(ctx context.Context) string {
+	return check.Description(ctx)
+}
+
+func (check noNullListValues) ValidateList(ctx context.Context, request validator.ListRequest, response *validator.ListResponse) {
+	for index, value := range request.ConfigValue.Elements() {
+		if value.IsNull() {
+			response.Diagnostics.AddAttributeError(
+				request.Path.AtListIndex(index), "Invalid List Element", check.Description(ctx),
+			)
+		}
+	}
+}
 
 // RequireValueWhenBool requires a value at target when the validated boolean
 // equals when. If values are provided, the target must equal one of them.

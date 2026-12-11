@@ -76,7 +76,7 @@ func (d *L3OutDataSource) Read(ctx context.Context, request datasource.ReadReque
 		models.L3OutModel{},
 	)
 	if err != nil {
-		response.Diagnostics.AddError(l3OutDiagnosticTitle(err, ""), err.Error())
+		response.Diagnostics.AddError(l3OutReadDiagnosticTitle(err, found), err.Error())
 		return
 	}
 	if !found {
