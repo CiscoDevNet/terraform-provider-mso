@@ -243,7 +243,8 @@ func (data L3OutModel) ToPayload(ctx context.Context, configuration L3OutModel, 
 	if pim := tfplugin.KnownBoolPointer(data.PIMEnabled); pim != nil {
 		payload["pim"] = *pim
 	}
-	if importControl := tfplugin.KnownBoolPointer(data.ImportRouteControlEnabled); importControl != nil {
+	importControl := tfplugin.KnownBoolPointer(data.ImportRouteControlEnabled)
+	if importControl != nil {
 		payload["importRouteControl"] = *importControl
 	}
 	routeMaps := L3OutRouteMapsModel{}
@@ -262,6 +263,10 @@ func (data L3OutModel) ToPayload(ctx context.Context, configuration L3OutModel, 
 		bgp, _, conversionDiagnostics = l3OutBGPModelFromTerraform(ctx, data.BGP)
 		diagnostics.Append(conversionDiagnostics...)
 	}
+	if diagnostics.HasError() {
+		return nil
+	}
+	validateL3OutInboundRouteMap(nil, tfplugin.KnownStringPointer(routeMaps.InboundUUID), importControl, diagnostics)
 	if diagnostics.HasError() {
 		return nil
 	}
@@ -500,7 +505,8 @@ func BuildPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject, p
 	if pim := tfplugin.KnownBoolPointer(plan.PIMEnabled); pim != nil {
 		operations.Set("pim", *pim)
 	}
-	if importControl := tfplugin.KnownBoolPointer(plan.ImportRouteControlEnabled); importControl != nil {
+	importControl := tfplugin.KnownBoolPointer(plan.ImportRouteControlEnabled)
+	if importControl != nil {
 		operations.Set("importRouteControl", *importControl)
 	}
 	routeMaps, routeMapsConfigured, conversionDiagnostics := l3OutRouteMapsModelFromTerraform(
@@ -517,6 +523,12 @@ func BuildPatchOperations(ctx context.Context, resolved ndoapi.ResolvedObject, p
 		bgp, _, conversionDiagnostics = l3OutBGPModelFromTerraform(ctx, plan.BGP)
 		diagnostics.Append(conversionDiagnostics...)
 	}
+	if diagnostics.HasError() {
+		return operations
+	}
+	validateL3OutInboundRouteMap(
+		resolved.Object, tfplugin.KnownStringPointer(routeMaps.InboundUUID), importControl, diagnostics,
+	)
 	if diagnostics.HasError() {
 		return operations
 	}

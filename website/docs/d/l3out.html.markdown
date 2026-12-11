@@ -65,6 +65,8 @@ None.
 - `import_route_control_enabled` (Boolean) Whether import route control is enabled on the L3Out.
     - **API**: `l3outTemplate.l3outs[].importRouteControl`.
 - `route_maps` (Object) Route-map policy references configured on the L3Out.
+    - `inbound_uuid` (String) Inbound route-map policy UUID, if configured.
+        - **API**: `l3outTemplate.l3outs[].importRouteMapRef`.
     - `outbound_uuid` (String) Outbound route-map policy UUID, if configured.
         - **API**: `l3outTemplate.l3outs[].exportRouteMapRef`.
     - `interleak_uuid` (String) Interleak route-map policy UUID, if configured.

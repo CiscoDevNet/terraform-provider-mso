@@ -53,6 +53,7 @@ resource "mso_l3out" "example" {
   }
 
   route_maps = {
+    inbound_uuid                            = mso_tenant_policies_route_map_policy_route_control.inbound.uuid
     outbound_uuid                           = mso_tenant_policies_route_map_policy_route_control.outbound.uuid
     interleak_uuid                          = mso_tenant_policies_route_map_policy_route_control.interleak.uuid
     static_route_redistribution_uuid        = mso_tenant_policies_route_map_policy_route_control.static_redistribution.uuid
@@ -121,6 +122,9 @@ The full example requires Nexus Dashboard 4.1+ (NDO 5.1+) to create route-map co
     - **Valid values**: `only`, `in_addition`.
     - **Validation**: Must be set to `only` or `in_addition` when `ospf.originate_default_route_always = true` is configured.
 - `route_maps` (Object) References to route-map policies for L3Out route control. Each UUID is optional and computed; omit a field to preserve its current value.
+    - `inbound_uuid` (String) Inbound route-map policy UUID for the L3Out. Set to `""` to remove the inbound route-map policy association.
+        - **API**: `l3outTemplate.l3outs[].importRouteMapRef`.
+        - **Validation**: A nonempty reference requires import route control to be enabled. Clear the reference before disabling import route control or clear it in the same apply.
     - `outbound_uuid` (String) Outbound route-map policy UUID. Set to `""` to remove the outbound route-map policy association.
         - **API**: `l3outTemplate.l3outs[].exportRouteMapRef`.
     - `interleak_uuid` (String) Interleak route-map policy UUID. Set to `""` to remove the interleak route-map policy association.

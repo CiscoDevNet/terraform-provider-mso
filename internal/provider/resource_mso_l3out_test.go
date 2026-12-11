@@ -1925,6 +1925,7 @@ func TestAccMSOL3OutRouteMaps(t *testing.T) {
 				PreConfig: func() { fmt.Println("Test: Clear all route-map references while retaining BGP and OSPF") },
 				Config:    testAccMSOL3OutRouteMapsClearConfig(siteName, l3outName),
 				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "route_maps.inbound_uuid", ""),
 					resource.TestCheckResourceAttr("mso_l3out.test", "route_maps.outbound_uuid", ""),
 					resource.TestCheckResourceAttr("mso_l3out.test", "route_maps.interleak_uuid", ""),
 					resource.TestCheckResourceAttr("mso_l3out.test", "route_maps.static_route_redistribution_uuid", ""),
@@ -1945,6 +1946,94 @@ func TestAccMSOL3OutRouteMaps(t *testing.T) {
 					testAccCheckL3OutRouteMapsCleared(&templateID, &l3outUUID),
 					testAccCheckL3OutRoutingProtocol(&templateID, &l3outUUID, "bgpOspf"),
 				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Attach an inbound route map and enable import route control")
+				},
+				Config: testAccMSOL3OutRouteMapsInboundAttachConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test", "route_maps.inbound_uuid",
+						"mso_tenant_policies_route_map_policy_route_control.outbound", "uuid",
+					),
+					resource.TestCheckResourceAttrPair(
+						"data.mso_l3out.route_maps", "route_maps.inbound_uuid",
+						"mso_tenant_policies_route_map_policy_route_control.outbound", "uuid",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.route_maps", "import_route_control_enabled", "true"),
+				),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Replace the inbound route map while leaving import route control enabled")
+				},
+				Config: testAccMSOL3OutRouteMapsInboundReplaceConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrPair(
+						"mso_l3out.test", "route_maps.inbound_uuid",
+						"mso_tenant_policies_route_map_policy_route_control.interleak", "uuid",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.route_maps", "import_route_control_enabled", "true"),
+				),
+			},
+			{
+				PreConfig:         func() { fmt.Println("Test: Import L3Out with an inbound route map") },
+				Config:            testAccMSOL3OutImportConfig(siteName, l3outName),
+				ResourceName:      "mso_l3out.test",
+				ImportState:       true,
+				ImportStateVerify: true,
+				// These references were cleared with empty strings earlier in the
+				// test. A fresh import reads them as absent.
+				ImportStateVerifyIgnore: []string{
+					"bgp.route_dampening_ipv4_uuid",
+					"bgp.route_dampening_ipv6_uuid",
+					"route_maps.attached_host_route_redistribution_uuid",
+					"route_maps.connected_route_redistribution_uuid",
+					"route_maps.interleak_uuid",
+					"route_maps.outbound_uuid",
+					"route_maps.static_route_redistribution_uuid",
+				},
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Preserve the omitted inbound route map during an L3Out update")
+				},
+				Config: testAccMSOL3OutRouteMapsInboundOmittedConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "description", "inbound route map omitted"),
+					resource.TestCheckResourceAttrPair(
+						"data.mso_l3out.route_maps", "route_maps.inbound_uuid",
+						"mso_tenant_policies_route_map_policy_route_control.interleak", "uuid",
+					),
+					resource.TestCheckResourceAttr("data.mso_l3out.route_maps", "import_route_control_enabled", "true"),
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Reject disabling import route control with a retained inbound route map")
+				},
+				Config: testAccMSOL3OutRouteMapsInboundInvalidDisableConfig(siteName, l3outName),
+				ExpectError: regexp.MustCompile(
+					`(?s)Invalid L3Out Import Route Control.*Clear route_maps\.inbound_uuid`,
+				),
+			},
+			{
+				PreConfig: func() {
+					fmt.Println("Test: Clear the inbound route map while leaving import route control enabled")
+				},
+				Config: testAccMSOL3OutRouteMapsInboundClearConfig(siteName, l3outName),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("mso_l3out.test", "route_maps.inbound_uuid", ""),
+					resource.TestCheckNoResourceAttr("data.mso_l3out.route_maps", "route_maps.inbound_uuid"),
+					resource.TestCheckResourceAttr("data.mso_l3out.route_maps", "import_route_control_enabled", "true"),
+				),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
 			},
 		},
 	})
@@ -2232,6 +2321,7 @@ resource "mso_l3out" "test" {
   ]
 
   route_maps = {
+    inbound_uuid                            = ""
     outbound_uuid                           = ""
     interleak_uuid                          = ""
     static_route_redistribution_uuid        = ""
@@ -2246,6 +2336,55 @@ resource "mso_l3out" "test" {
   }
 }
 `, testAccMSOL3OutPrerequisites(siteName, l3outName), testAccMSOL3OutRouteMapPolicyPrerequisites())
+}
+
+func testAccMSOL3OutRouteMapsInboundAttachConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutRouteMapsInboundConfig(siteName, l3outName, `
+  import_route_control_enabled = true
+  route_maps = {
+    inbound_uuid = mso_tenant_policies_route_map_policy_route_control.outbound.uuid
+  }`)
+}
+
+func testAccMSOL3OutRouteMapsInboundReplaceConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutRouteMapsInboundConfig(siteName, l3outName, `
+  route_maps = {
+    inbound_uuid = mso_tenant_policies_route_map_policy_route_control.interleak.uuid
+  }`)
+}
+
+func testAccMSOL3OutRouteMapsInboundOmittedConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutRouteMapsInboundConfig(siteName, l3outName, `
+  description = "inbound route map omitted"`)
+}
+
+func testAccMSOL3OutRouteMapsInboundInvalidDisableConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutRouteMapsInboundConfig(siteName, l3outName, `
+  import_route_control_enabled = false`)
+}
+
+func testAccMSOL3OutRouteMapsInboundClearConfig(siteName, l3outName string) string {
+	return testAccMSOL3OutRouteMapsInboundConfig(siteName, l3outName, `
+  route_maps = {
+    inbound_uuid = ""
+  }`)
+}
+
+func testAccMSOL3OutRouteMapsInboundConfig(siteName, l3outName, settings string) string {
+	return fmt.Sprintf(`%s%s
+resource "mso_l3out" "test" {
+  template_id = mso_template.l3out_test.id
+  name        = local.l3out_name
+  vrf_uuid    = mso_schema_template_vrf.l3out_test_vrf_1.uuid%s
+
+  depends_on = [mso_tenant_policies_route_map_policy_route_control.outbound]
+}
+
+data "mso_l3out" "route_maps" {
+  template_id = mso_l3out.test.template_id
+  name        = mso_l3out.test.name
+}
+`, testAccMSOL3OutPrerequisites(siteName, l3outName), testAccMSOL3OutRouteMapPolicyPrerequisites(), settings)
 }
 
 func testAccMSOL3OutRouteMapPolicyPrerequisites() string {
@@ -2651,7 +2790,7 @@ func testAccCheckL3OutRouteMapsCleared(templateID, l3outUUID *string) resource.T
 		if !found {
 			return fmt.Errorf("L3Out %q was not found in template %q", *l3outUUID, *templateID)
 		}
-		for _, field := range []string{"exportRouteMapRef", "advancedRouteMapRefs"} {
+		for _, field := range []string{"importRouteMapRef", "exportRouteMapRef", "advancedRouteMapRefs"} {
 			if value, exists := resolved.Object[field]; exists && value != nil {
 				return fmt.Errorf(
 					"L3Out %q still has %s after clearing all route-map references: %v",

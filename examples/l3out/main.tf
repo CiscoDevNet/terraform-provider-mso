@@ -100,6 +100,43 @@ resource "mso_tenant_policies_route_map_policy_route_control_context" "outbound"
   match_rule_uuids      = [mso_tenant_policies_match_rule_policy.outbound.uuid]
 }
 
+resource "mso_tenant_policies_match_rule_policy" "inbound" {
+  template_id = mso_template.tenant_policies.id
+  name        = "example_l3out_inbound_match"
+
+  match_prefix {
+    prefix      = "198.51.100.0/24"
+    description = "Example IPv4 prefix to accept"
+  }
+
+  match_prefix {
+    prefix      = "2001:db8:20::/64"
+    description = "Example IPv6 prefix to accept"
+  }
+
+  # Prevent concurrent match-rule deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_match_rule_policy.outbound]
+}
+
+resource "mso_tenant_policies_route_map_policy_route_control" "inbound" {
+  template_id = mso_template.tenant_policies.id
+  name        = "example_l3out_inbound"
+  description = "Permit the explicitly listed IPv4 and IPv6 prefixes for import"
+  match_type  = "prefix_and_routing_policy"
+
+  # Prevent concurrent route-map policy deletes from using stale NDO array indices.
+  depends_on = [mso_tenant_policies_route_map_policy_route_control.outbound]
+}
+
+resource "mso_tenant_policies_route_map_policy_route_control_context" "inbound" {
+  template_id           = mso_tenant_policies_route_map_policy_route_control.inbound.template_id
+  route_map_policy_uuid = mso_tenant_policies_route_map_policy_route_control.inbound.uuid
+  name                  = "accept-example-prefixes"
+  order                 = 0
+  action                = "permit"
+  match_rule_uuids      = [mso_tenant_policies_match_rule_policy.inbound.uuid]
+}
+
 resource "mso_tenant_policies_match_rule_policy" "interleak" {
   template_id = mso_template.tenant_policies.id
   name        = "example_l3out_interleak_match"
@@ -110,7 +147,7 @@ resource "mso_tenant_policies_match_rule_policy" "interleak" {
   }
 
   # Prevent concurrent match-rule deletes from using stale NDO array indices.
-  depends_on = [mso_tenant_policies_match_rule_policy.outbound]
+  depends_on = [mso_tenant_policies_match_rule_policy.inbound]
 }
 
 resource "mso_tenant_policies_route_map_policy_route_control" "interleak" {
@@ -120,7 +157,7 @@ resource "mso_tenant_policies_route_map_policy_route_control" "interleak" {
   match_type  = "routing_policy_only"
 
   # Prevent concurrent route-map policy deletes from using stale NDO array indices.
-  depends_on = [mso_tenant_policies_route_map_policy_route_control.outbound]
+  depends_on = [mso_tenant_policies_route_map_policy_route_control.inbound]
 }
 
 resource "mso_tenant_policies_route_map_policy_route_control_context" "interleak" {
@@ -532,6 +569,7 @@ resource "mso_l3out" "example" {
   }
 
   route_maps = {
+    inbound_uuid                            = mso_tenant_policies_route_map_policy_route_control_context.inbound.route_map_policy_uuid
     outbound_uuid                           = mso_tenant_policies_route_map_policy_route_control_context.outbound.route_map_policy_uuid
     interleak_uuid                          = mso_tenant_policies_route_map_policy_route_control_context.interleak.route_map_policy_uuid
     static_route_redistribution_uuid        = mso_tenant_policies_route_map_policy_route_control_context.static_redistribution.route_map_policy_uuid
